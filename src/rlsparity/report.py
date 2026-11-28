@@ -3,9 +3,9 @@
 import json
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import TypedDict
 
-from rlsparity.compare import GAP, OK, STRICTER, Finding
+from rlsparity.compare import GAP, OK, STRICTER, Finding, ListFinding, WriteFinding
 from rlsparity.grants import Grant
 
 SCHEMA_VERSION = 1
@@ -68,16 +68,20 @@ class ReportDict(TypedDict):
     missing_grants: list[MissingGrantDict]
 
 
-Record = Finding | tuple[Any, BaseException]
+Record = Finding | ListFinding | WriteFinding
 
 
 def _json_scalar(value):
     return value if value is None or isinstance(value, (str, int, float, bool)) else str(value)
 
 
-def _detail_case(finding):
+def _json_scalars(values):
+    return [_json_scalar(value) for value in values]
+
+
+def _common_case(kind, finding):
     return {
-        "kind": "detail",
+        "kind": kind,
         "verdict": finding.verdict,
         "method": finding.method,
         "url": finding.url,
@@ -85,10 +89,44 @@ def _detail_case(finding):
         "model": finding.model,
         "view_status": finding.view_status,
         "message": finding.message,
+    }
+
+
+def _detail_case(finding):
+    return {
+        **_common_case("detail", finding),
         "pk": _json_scalar(finding.pk),
         "view_allowed": finding.view_allowed,
         "row_visible": finding.row_visible,
     }
+
+
+def _list_case(finding):
+    return {
+        **_common_case("list", finding),
+        "view_ids": _json_scalars(finding.view_ids),
+        "visible_ids": _json_scalars(finding.visible_ids),
+        "leaked": _json_scalars(finding.leaked),
+        "omitted": _json_scalars(finding.omitted),
+    }
+
+
+def _write_case(finding):
+    return {
+        **_common_case("write", finding),
+        "operation": finding.operation,
+        "pk": _json_scalar(finding.pk),
+        "view_allowed": finding.view_allowed,
+        "row_visible": finding.policy_allowed,
+    }
+
+
+def _case(record):
+    if isinstance(record, ListFinding):
+        return _list_case(record)
+    if isinstance(record, WriteFinding):
+        return _write_case(record)
+    return _detail_case(record)
 
 
 def _grant_dict(grant):
@@ -98,7 +136,7 @@ def _grant_dict(grant):
 
 def build_report(records: Iterable[Record], grants: Iterable[Grant] = ()) -> ReportDict:
     """Build a JSON-serialisable report from one ordered run of findings and errors."""
-    cases = [_detail_case(record) for record in records]
+    cases = [_case(record) for record in records]
     verdicts = [case["verdict"] for case in cases]
     return {
         "version": SCHEMA_VERSION,
