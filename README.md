@@ -87,6 +87,66 @@ The roles and grants are transactional, so they disappear when the test
 transaction rolls back. Depend on this fixture from each parity test, or make it
 `autouse=True`.
 
+This grant block is the manual fallback. `missing_grants` writes the same
+statements from your cases, see the next section.
+
+### Find the missing grants
+
+A run needs grants for both roles on every table the cases touch. When one is
+missing, the check stops at the first one. `missing_grants` reports every missing
+grant in one go. It inspects the declared cases and asks PostgreSQL which
+privileges the two roles lack. It reports only. It does not execute anything.
+
+Call it with the superuser connection and the cases you are about to check:
+
+```python
+from django.db import connection
+from rlsparity import missing_grants
+
+cases = [detail_case, list_case]
+
+for grant in missing_grants(connection, cases):
+    print(grant.sql)
+```
+
+The output is ready to paste into your fixture:
+
+```
+GRANT SELECT ON "auth_user" TO "rlsparity_bypass"
+GRANT SELECT ON "notes_note" TO "rlsparity_enforced"
+GRANT SELECT ON "notes_note" TO "rlsparity_bypass"
+```
+
+Each line is a `Grant`. Its `.sql` is the statement. It also has `role`,
+`privilege`, `kind` (`"schema"`, `"table"` or `"sequence"`) and `name`.
+Statements for schemas and sequences appear when they are missing too. The list
+is deduplicated and in a stable order: schemas first, then tables, then
+sequences, with the enforced role before the bypass role.
+
+To fail with the whole list at once, use `check_grants`:
+
+```python
+from rlsparity import check_grants
+
+check_grants(connection, cases)
+```
+
+It raises `MissingGrants`, a `PreconditionError`, with every statement on its
+own line. When you already have a checker, call `checker.missing_grants(cases)`.
+
+Some views read tables beyond their model, for example a join or a lookup. Add
+those tables with `extra_tables`. The bypass role gets `SELECT` on each one,
+because the view runs as bypass:
+
+```python
+missing_grants(connection, cases, extra_tables=("notes_tag",))
+```
+
+The helper does not parse views or SQL. It knows the declared model table, the
+user model table when a case has a logged-in principal, and `extra_tables`. A
+view that reads another table needs that table in `extra_tables`. The manual
+GRANT block above still works when you need it.
+
 Policies must key on a session setting that your `context` callable applies. It
 is called as `context(cursor, user)` after switching to each role, and `user` is
 `None` for an anonymous principal:
@@ -260,8 +320,11 @@ A write check compares what a create, update or delete endpoint does with what
 the write policy allows for the principal. The view runs with RLS bypassed. The
 policy side replays the same single statement under the enforced role.
 
-1. Grant the writes to both roles. The view runs as the bypass role, the policy
-   as the enforced role. A create also needs the id sequence:
+1. Grant the writes to both roles. `missing_grants` covers the write privilege
+   and the id sequence for a create, so add the write cases to the call in
+   "Find the missing grants". The manual fallback is below. The view runs as the
+   bypass role, the policy as the enforced role, and a create also needs the id
+   sequence:
 
 ```sql
 GRANT INSERT, UPDATE, DELETE ON notes_note TO rlsparity_enforced, rlsparity_bypass;
