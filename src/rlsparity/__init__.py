@@ -18,10 +18,12 @@ from rlsparity.preconditions import (
     PreconditionError,
     RLSNotActive,
     RoleHasBypassRLS,
+    RoleMissingWriteGrant,
     RoleOwnsTable,
     check_preconditions,
+    check_write_privilege,
 )
-from rlsparity.probes import probe_view, probe_view_ids, row_visible, visible_ids
+from rlsparity.probes import probe_view, probe_view_ids, row_visible, visible_ids, write_allowed
 from rlsparity.roles import BYPASS_ROLE, ENFORCED_ROLE, as_role, ensure_roles
 
 __all__ = [
@@ -38,11 +40,13 @@ __all__ = [
     "Principal",
     "RLSNotActive",
     "RoleHasBypassRLS",
+    "RoleMissingWriteGrant",
     "RoleOwnsTable",
     "WriteCase",
     "WriteFinding",
     "as_role",
     "check_preconditions",
+    "check_write_privilege",
     "compare",
     "compare_ids",
     "compare_write",
@@ -51,6 +55,7 @@ __all__ = [
     "probe_view_ids",
     "row_visible",
     "visible_ids",
+    "write_allowed",
 ]
 
 

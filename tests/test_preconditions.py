@@ -12,8 +12,10 @@ from rlsparity import (
     PreconditionError,
     RLSNotActive,
     RoleHasBypassRLS,
+    RoleMissingWriteGrant,
     RoleOwnsTable,
     check_preconditions,
+    check_write_privilege,
     ensure_roles,
 )
 
@@ -208,5 +210,26 @@ def test_exception_hierarchy_is_exported():
         RLSNotActive,
         NegativeControlFailed,
         PolicyUsesDatabaseUser,
+        RoleMissingWriteGrant,
     ):
         assert issubclass(error, PreconditionError)
+
+
+def test_write_privilege_present_passes(notes):
+    with connection.cursor() as cursor:
+        cursor.execute("GRANT UPDATE ON rlsparity_note TO rlsparity_enforced")
+
+    assert check_write_privilege(connection, notes, "update") is None
+
+
+def test_missing_write_grant_raises_with_grant_hint(notes):
+    with pytest.raises(
+        RoleMissingWriteGrant,
+        match="GRANT UPDATE ON rlsparity_note TO rlsparity_enforced",
+    ):
+        check_write_privilege(connection, notes, "update")
+
+
+def test_unknown_operation_is_rejected(notes):
+    with pytest.raises(ValueError, match="select"):
+        check_write_privilege(connection, notes, "select")

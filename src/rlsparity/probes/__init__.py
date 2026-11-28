@@ -1,6 +1,6 @@
 """Probes that ask each layer what it allows."""
 
-from rlsparity.probes.policy import row_visible, visible_ids
+from rlsparity.probes.policy import row_visible, visible_ids, write_allowed
 from rlsparity.probes.view import (
     DEFAULT_ALLOWED_STATUSES,
     DEFAULT_DENIED_STATUSES,
@@ -21,4 +21,5 @@ __all__ = [
     "probe_view_ids",
     "row_visible",
     "visible_ids",
+    "write_allowed",
 ]
