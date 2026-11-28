@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 from django.contrib.auth.models import AnonymousUser, User
 from django.db import connection
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.urls import path
 from psycopg import sql
 
@@ -11,11 +11,12 @@ from rlsparity import (
     BYPASS_ROLE,
     ENFORCED_ROLE,
     Case,
+    ListCase,
     NegativeControlFailed,
     Principal,
     ensure_roles,
 )
-from rlsparity.compare import compare
+from rlsparity.compare import compare, compare_ids
 from rlsparity.labels import principal_label
 from rlsparity.plugin import (
     ERRORS,
@@ -33,7 +34,7 @@ CALLS = []
 class NoteModel:
     class _meta:
         db_table = TABLE
-        pk = SimpleNamespace(column="id")
+        pk = SimpleNamespace(column="id", to_python=int)
 
 
 def status_view(status):
@@ -65,10 +66,62 @@ def insert_view(request, pk):
     return HttpResponse(status=201)
 
 
+def _note_ids(owner_id=None):
+    query = sql.SQL("SELECT id FROM {}").format(sql.Identifier(TABLE))
+    if owner_id is not None:
+        query += sql.SQL(" WHERE owner_id = %s")
+        cursor_params = [owner_id]
+    else:
+        cursor_params = []
+    with connection.cursor() as cursor:
+        cursor.execute(query, cursor_params)
+        return [row[0] for row in cursor.fetchall()]
+
+
+def leaky_list_view(request):
+    ids = _note_ids()
+    return JsonResponse({"results": [{"id": pk, "title": f"note {pk}"} for pk in ids]})
+
+
+def own_list_view(request):
+    if request.user.is_anonymous:
+        return HttpResponse(status=403)
+    ids = _note_ids(request.user.pk)
+    return JsonResponse({"results": [{"id": pk, "title": f"note {pk}"} for pk in ids]})
+
+
+def denied_list_view(request):
+    return HttpResponse(status=403)
+
+
+def broken_list_view(request):
+    return JsonResponse({"results": [{"id": "oops", "title": "broken"}]})
+
+
+def nested_list_view(request):
+    if request.user.is_anonymous:
+        return HttpResponse(status=403)
+    ids = _note_ids(request.user.pk)
+    return JsonResponse({"data": {"items": [{"id": pk} for pk in ids]}})
+
+
+def scalar_list_view(request):
+    return JsonResponse({"results": 5})
+
+
 urlpatterns = [
     path(f"{name}/<int:pk>/", status_view(status))
     for name, status in [("allow", 200), ("deny", 403), ("record", 200)]
-] + [path("anon/<int:pk>/", anon_denied_view), path("insert/<int:pk>/", insert_view)]
+] + [
+    path("anon/<int:pk>/", anon_denied_view),
+    path("insert/<int:pk>/", insert_view),
+    path("list/leaky/", leaky_list_view),
+    path("list/own/", own_list_view),
+    path("list/denied/", denied_list_view),
+    path("list/broken/", broken_list_view),
+    path("list/nested/", nested_list_view),
+    path("list/scalar/", scalar_list_view),
+]
 
 
 @pytest.fixture(autouse=True)
@@ -137,6 +190,10 @@ def setup(db, client):
 
 def case(principal, url, pk):
     return Case(principal=principal, url=url, model=NoteModel, pk=pk)
+
+
+def list_case(principal, url, ids="results.*.id"):
+    return ListCase(principal=principal, url=url, model=NoteModel, ids=ids)
 
 
 def test_gap_raises_with_message(setup):
@@ -323,6 +380,154 @@ def test_empty_label_falls_back_in_findings_and_errors(setup):
     assert f"ERROR  GET /record/999/  as user pk {setup.alice.pk}" in message
 
 
+def test_list_gap_raises_and_names_the_ids(setup):
+    with pytest.raises(ParityFailure) as info:
+        setup.make(context=set_user_id).check(
+            list_case(Principal(setup.bob, label="bob"), "/list/leaky/")
+        )
+
+    message = str(info.value)
+    assert "GAP" in message
+    assert "GET /list/leaky/" in message
+    assert "bob" in message
+    assert "NoteModel" in message
+    assert "leaked ids [1]" in message
+    assert info.value.findings[0].leaked == [1]
+
+
+def test_correct_list_is_ok(setup):
+    def extract(response):
+        return [row["id"] for row in response.json()["results"]]
+
+    finding = setup.make(context=set_user_id).check(
+        list_case(Principal(setup.bob, label="bob"), "/list/own/", extract)
+    )
+
+    assert finding.verdict == "OK"
+    assert finding.view_ids == [2]
+    assert finding.visible_ids == [2]
+
+
+def test_callable_extractor_normalises_string_ids(setup):
+    def extract(response):
+        return [str(row["id"]) for row in response.json()["results"]]
+
+    finding = setup.make(context=set_user_id).check(
+        list_case(Principal(setup.bob, label="bob"), "/list/own/", extract)
+    )
+
+    assert finding.verdict == "OK"
+    assert finding.view_ids == [2]
+
+
+def test_denied_list_is_stricter_and_not_a_failure(setup):
+    finding = setup.make(context=set_user_id).check(
+        list_case(Principal(setup.bob, label="bob"), "/list/denied/")
+    )
+
+    assert finding.verdict == "STRICTER"
+    assert finding.is_failure is False
+    assert finding.view_ids == []
+    assert finding.omitted == [2]
+
+
+def test_denied_list_is_ok_when_the_policy_hides_everything(setup):
+    finding = setup.make(context=set_user_id).check(
+        list_case(Principal(None, label="anon"), "/list/denied/")
+    )
+
+    assert finding.verdict == "OK"
+    assert finding.view_ids == []
+    assert finding.visible_ids == []
+
+
+def test_broken_ids_are_recorded_as_an_error(setup):
+    checker = setup.make(context=set_user_id)
+    cases = [list_case(Principal(setup.bob, label="bob"), "/list/broken/")]
+    with pytest.raises(ParityFailure) as info:
+        checker.check_all(cases)
+
+    assert info.value.findings == []
+    ((error_case, error),) = info.value.errors
+    assert error_case is cases[0]
+    assert isinstance(error, ValueError)
+    assert "ERROR  GET /list/broken/  as bob" in str(info.value)
+    assert "ValueError" in str(info.value)
+    assert FINDINGS == []
+
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT current_user = session_user")
+        assert cursor.fetchone()[0] is True
+
+    finding = checker.check(list_case(Principal(setup.alice, label="alice"), "/list/own/"))
+    assert finding.verdict == "OK"
+
+
+def test_nested_list_path_extracts_ids(setup):
+    finding = setup.make(context=set_user_id).check(
+        list_case(Principal(setup.bob, label="bob"), "/list/nested/", "data.items.*.id")
+    )
+
+    assert finding.verdict == "OK"
+    assert finding.view_ids == [2]
+    assert finding.visible_ids == [2]
+
+
+@pytest.mark.parametrize(
+    ("url", "ids", "fragment"),
+    [
+        ("/list/own/", "results.*.missing", "missing key 'missing'"),
+        ("/list/scalar/", "results.*.id", "cannot iterate int with '*'"),
+        ("/list/nested/", "data.items.id", "expected an object for 'id', got list"),
+    ],
+)
+def test_bad_dotted_paths_are_recorded_as_errors(setup, url, ids, fragment):
+    checker = setup.make(context=set_user_id)
+    cases = [list_case(Principal(setup.bob, label="bob"), url, ids)]
+    with pytest.raises(ParityFailure) as info:
+        checker.check_all(cases)
+
+    assert info.value.findings == []
+    ((error_case, error),) = info.value.errors
+    assert error_case is cases[0]
+    assert isinstance(error, ValueError)
+    assert fragment in str(error)
+    assert FINDINGS == []
+    assert ERRORS == [(cases[0], error)]
+
+
+def test_list_case_logs_the_client_out(setup):
+    checker = setup.make(context=set_user_id)
+    finding = checker.check(list_case(Principal(setup.alice, label="alice"), "/list/own/"))
+    assert finding.verdict == "OK"
+    assert "_auth_user_id" not in checker.client.session
+
+    with pytest.raises(ParityFailure):
+        checker.check(list_case(Principal(setup.bob, label="bob"), "/list/leaky/"))
+    assert "_auth_user_id" not in checker.client.session
+
+
+def test_check_all_mixes_row_and_list_cases(setup):
+    checker = setup.make(context=set_user_id)
+    findings = checker.check_all(
+        [
+            case(Principal(setup.alice, label="alice"), "/allow/1/", 1),
+            list_case(Principal(setup.alice, label="alice"), "/list/own/"),
+        ]
+    )
+    assert [finding.verdict for finding in findings] == ["OK", "OK"]
+
+    with pytest.raises(ParityFailure) as info:
+        checker.check_all(
+            [
+                case(Principal(setup.alice, label="alice"), "/allow/1/", 1),
+                list_case(Principal(setup.bob, label="bob"), "/list/leaky/"),
+            ]
+        )
+    assert "GAP" in str(info.value)
+    assert [finding.verdict for finding in info.value.findings] == ["GAP"]
+
+
 def test_principal_label_uses_a_provided_label():
     assert principal_label(Principal(SimpleNamespace(pk=1), label="alice")) == "alice"
 
@@ -339,6 +544,7 @@ def test_package_exports():
     for name in (
         "ParityFailure", "Principal", "Case", "row_visible", "visible_ids",
         "probe_view", "probe_view_ids", "Finding", "compare",
+        "ListCase", "ListFinding", "compare_ids",
     ):  # fmt: skip
         assert name in rlsparity.__all__
         assert getattr(rlsparity, name) is not None
@@ -378,6 +584,22 @@ def test_summary_lists_counts_and_stricter_findings():
     empty = Reporter()
     pytest_terminal_summary(empty)
     assert empty.lines == []
+
+
+def test_summary_counts_list_findings():
+    FINDINGS.extend(
+        [
+            compare_ids([1], [1], url="/ok/"),
+            compare_ids([1], [1, 2], url="/stricter/", method="GET", principal="bob"),
+            compare_ids([1, 3], [1], url="/gap/", method="GET", principal="bob"),
+        ]
+    )
+    reporter = Reporter()
+    pytest_terminal_summary(reporter)
+
+    assert reporter.lines[0] == "rlsparity"
+    assert reporter.lines[1] == "3 cases checked: 1 gap, 1 stricter, 1 ok, 0 errored"
+    assert any("omitted ids [2]" in line for line in reporter.lines[2:])
 
 
 def test_summary_counts_errors_alongside_findings():

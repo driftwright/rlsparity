@@ -6,14 +6,16 @@ import pytest
 from django.conf import settings
 from django.db import connection, transaction
 
-from rlsparity.compare import GAP, OK, STRICTER, compare
+from rlsparity.compare import GAP, OK, STRICTER, compare, compare_ids
 from rlsparity.labels import principal_label
 from rlsparity.preconditions import check_preconditions
 from rlsparity.probes import (
     DEFAULT_ALLOWED_STATUSES,
     DEFAULT_DENIED_STATUSES,
     probe_view,
+    probe_view_ids,
     row_visible,
+    visible_ids,
 )
 
 FINDINGS = []
@@ -35,6 +37,38 @@ def _method(case):
 def _error_message(case, error):
     label = principal_label(_principal(case.principal))
     return f"ERROR  {_method(case)} {case.url}  as {label}\n       {type(error).__name__}: {error}"
+
+
+def _id_extractor(ids):
+    """Return a response-to-ids callable for a dotted path or a callable."""
+    if callable(ids):
+        return ids
+    parts = ids.split(".")
+    return lambda response: _walk_path(response.json(), parts)
+
+
+def _walk_path(value, parts):
+    """Walk a dotted path over decoded JSON; ``*`` iterates a list."""
+    if not parts:
+        return [value]
+    head, rest = parts[0], parts[1:]
+    if head == "*":
+        if not isinstance(value, list):
+            raise ValueError(f"cannot iterate {type(value).__name__} with '*'")
+        return [item for entry in value for item in _walk_path(entry, rest)]
+    if not isinstance(value, dict):
+        raise ValueError(  # noqa: TRY004 - every bad dotted path is a ValueError
+            f"expected an object for {head!r}, got {type(value).__name__}"
+        )
+    if head not in value:
+        raise ValueError(f"missing key {head!r}")
+    return _walk_path(value[head], rest)
+
+
+def _normalise_ids(model, ids):
+    """Convert view ids to the model pk type so they compare with database values."""
+    to_python = model._meta.pk.to_python
+    return [to_python(value) for value in ids]
 
 
 class ParityFailure(AssertionError):
@@ -64,14 +98,18 @@ class ParityChecker:
     def check(self, case):
         """Check one case, return its finding, and raise ParityFailure on a GAP.
 
-        The client is logged out after every case, including failures, so no
-        case inherits the previous principal's session. An anonymous-user
-        principal behaves like ``Principal(None)`` while keeping its label.
+        Accepts a ``Case`` or a ``ListCase``. The client is logged out after
+        every case, including failures, so no case inherits the previous
+        principal's session. An anonymous-user principal behaves like
+        ``Principal(None)`` while keeping its label.
 
         The bypass role (``rlsparity_bypass``) needs SELECT on every table the
         requested view touches, and the enforced role needs SELECT on the
         checked table. Preconditions only verify the checked table.
         """
+        if hasattr(case, "ids"):
+            return self._check_list(case)
+
         config = self.config
         context = config.get("context")
         principal = _principal(case.principal)
@@ -97,6 +135,40 @@ class ParityChecker:
                 finding = compare(
                     outcome.allowed, visible, url=case.url, principal=who, method=method,
                     view_status=outcome.status, model=model, pk=case.pk,
+                )  # fmt: skip
+                FINDINGS.append(finding)
+        finally:
+            self.client.logout()
+
+        if finding.is_failure:
+            raise ParityFailure(finding)
+        return finding
+
+    def _check_list(self, case):
+        """Check one list case: compare the ids the view returns with the policy."""
+        config = self.config
+        context = config.get("context")
+        principal = _principal(case.principal)
+        meta = getattr(case.model, "_meta", None)
+        model = getattr(meta, "label", None) or getattr(case.model, "__name__", str(case.model))
+        who = principal_label(principal)
+
+        conn, user = self.connection, principal.user
+        allowed = config.get("allowed_statuses", DEFAULT_ALLOWED_STATUSES)
+        denied = config.get("denied_statuses", DEFAULT_DENIED_STATUSES)
+        method = _method(case)
+        try:
+            with transaction.atomic(using=conn.alias):
+                check_preconditions(conn, case.model, context=context, user=user)
+                visible = visible_ids(case.model, principal, connection=conn, context=context)
+                outcome = probe_view_ids(
+                    self.client, conn, principal, case.url,
+                    method=method, data=case.data, extract_ids=_id_extractor(case.ids),
+                    context=context, allowed_statuses=allowed, denied_statuses=denied,
+                )  # fmt: skip
+                finding = compare_ids(
+                    _normalise_ids(case.model, outcome.ids), visible, url=case.url,
+                    principal=who, method=method, view_status=outcome.status, model=model,
                 )  # fmt: skip
                 FINDINGS.append(finding)
         finally:

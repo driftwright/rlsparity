@@ -12,7 +12,16 @@ GAP = "GAP"
 STRICTER = "STRICTER"
 OK = "OK"
 
-__all__ = ["GAP", "OK", "STRICTER", "Finding", "compare", "verdict"]
+__all__ = [
+    "GAP",
+    "OK",
+    "STRICTER",
+    "Finding",
+    "ListFinding",
+    "compare",
+    "compare_ids",
+    "verdict",
+]
 
 # (view_allowed, row_visible) -> verdict
 _VERDICT_TABLE = {
@@ -120,4 +129,112 @@ def compare(
         view_status=view_status,
         model=model,
         pk=pk,
+    )
+
+
+def _ids_verdict(view_ids: set, visible_ids: set) -> str:
+    if view_ids - visible_ids:
+        return GAP
+    if visible_ids - view_ids:
+        return STRICTER
+    return OK
+
+
+@dataclass
+class ListFinding:
+    """The verdict for one list case, plus the id sets and reporting context."""
+
+    verdict: str
+    url: str
+    view_ids: list
+    visible_ids: list
+    method: str | None = None
+    principal: str | None = None
+    view_status: int | None = None
+    model: str | None = None
+
+    def __post_init__(self):
+        self.view_ids = sorted(self.view_ids)
+        self.visible_ids = sorted(self.visible_ids)
+        expected = _ids_verdict(set(self.view_ids), set(self.visible_ids))
+        if self.verdict != expected:
+            raise ValueError(
+                f"inconsistent verdict {self.verdict!r}: view_ids={self.view_ids!r}, "
+                f"visible_ids={self.visible_ids!r} imply {expected!r}"
+            )
+
+    @property
+    def leaked(self) -> list:
+        """Ids the view returns that the policy hides, sorted."""
+        return sorted(set(self.view_ids) - set(self.visible_ids))
+
+    @property
+    def omitted(self) -> list:
+        """Ids the policy allows that the view omits, sorted."""
+        return sorted(set(self.visible_ids) - set(self.view_ids))
+
+    @property
+    def is_failure(self) -> bool:
+        """Only a GAP is a test failure; STRICTER and OK are not."""
+        return self.verdict == GAP
+
+    @property
+    def message(self) -> str:
+        """A report message; empty for OK."""
+        if self.verdict == OK:
+            return ""
+
+        who = self.principal or "the principal"
+        if self.verdict == GAP:
+            detail = (
+                f"{self._view_outcome()} with RLS bypassed; leaked ids "
+                f"{self.leaked} from model {self.model or 'the table'} to {who} under RLS"
+            )
+            if self.omitted:
+                detail += f"; policy also allows omitted ids {self.omitted}"
+        else:
+            detail = (
+                f"{self._view_outcome()} with RLS bypassed; policy allows omitted ids "
+                f"{self.omitted} to {who} under RLS"
+            )
+
+        indent = " " * (len(self.verdict) + 2)
+        return f"{self.verdict}  {self._case_line()}\n{indent}{detail}"
+
+    def _case_line(self) -> str:
+        if self.method:
+            line = f"{self.method.upper()} {self.url}"
+        else:
+            line = self.url
+        if self.principal:
+            line += f"  as {self.principal}"
+        return line
+
+    def _view_outcome(self) -> str:
+        if self.view_status is not None:
+            return f"view returned {self.view_status}"
+        return "view returned ids"
+
+
+def compare_ids(
+    view_ids,
+    visible_ids,
+    *,
+    url: str,
+    principal: str | None = None,
+    method: str | None = None,
+    view_status: int | None = None,
+    model: str | None = None,
+) -> ListFinding:
+    """Compare the ids a list view returns with the ids the policy allows."""
+    view, visible = set(view_ids), set(visible_ids)
+    return ListFinding(
+        verdict=_ids_verdict(view, visible),
+        url=url,
+        view_ids=sorted(view),
+        visible_ids=sorted(visible),
+        method=method,
+        principal=principal,
+        view_status=view_status,
+        model=model,
     )
