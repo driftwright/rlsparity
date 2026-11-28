@@ -4,6 +4,7 @@ import pytest
 from django.db import connection
 
 from rlsparity import Case, Principal
+from rlsparity.plugin import ParityChecker
 
 
 def test_principal_dataclass():
@@ -25,10 +26,7 @@ def test_case_dataclass():
 
 
 def test_rlsparity_fixture(rlsparity):
-    assert rlsparity is not None
-    case = Case(principal=Principal(), url="/photos/12/", model=None, pk=12)
-    with pytest.raises(NotImplementedError):
-        rlsparity.check(case)
+    assert isinstance(rlsparity, ParityChecker)
 
 
 @pytest.mark.django_db
