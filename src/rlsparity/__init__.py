@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from typing import Any
 
+from rlsparity.compare import Finding, compare
+from rlsparity.plugin import ParityFailure
 from rlsparity.preconditions import (
     NegativeControlFailed,
     PreconditionError,
@@ -11,13 +13,16 @@ from rlsparity.preconditions import (
     RoleOwnsTable,
     check_preconditions,
 )
+from rlsparity.probes import probe_view, probe_view_ids, row_visible, visible_ids
 from rlsparity.roles import BYPASS_ROLE, ENFORCED_ROLE, as_role, ensure_roles
 
 __all__ = [
     "BYPASS_ROLE",
     "ENFORCED_ROLE",
     "Case",
+    "Finding",
     "NegativeControlFailed",
+    "ParityFailure",
     "PreconditionError",
     "Principal",
     "RLSNotActive",
@@ -25,7 +30,12 @@ __all__ = [
     "RoleOwnsTable",
     "as_role",
     "check_preconditions",
+    "compare",
     "ensure_roles",
+    "probe_view",
+    "probe_view_ids",
+    "row_visible",
+    "visible_ids",
 ]
 
 
