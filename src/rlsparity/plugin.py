@@ -17,6 +17,7 @@ from rlsparity.probes import (
 )
 
 FINDINGS = []
+ERRORS = []
 
 
 def _principal(principal):
@@ -113,6 +114,7 @@ class ParityChecker:
                 findings.extend(failure.findings)
             except Exception as error:  # noqa: BLE001 - any failure is reported, then the run continues
                 errors.append((case, error))
+                ERRORS.append((case, error))
 
         if errors or any(finding.is_failure for finding in findings):
             raise ParityFailure(*(f for f in findings if f.is_failure), errors=errors)
@@ -121,22 +123,27 @@ class ParityChecker:
 
 def pytest_sessionstart(session):
     FINDINGS.clear()
+    ERRORS.clear()
 
 
 def pytest_terminal_summary(terminalreporter):
-    if not FINDINGS:
+    if not FINDINGS and not ERRORS:
         return
 
     gaps = sum(finding.verdict == GAP for finding in FINDINGS)
     stricter = sum(finding.verdict == STRICTER for finding in FINDINGS)
     ok = sum(finding.verdict == OK for finding in FINDINGS)
+    total = len(FINDINGS) + len(ERRORS)
     terminalreporter.write_sep("=", "rlsparity")
     terminalreporter.write_line(
-        f"{len(FINDINGS)} cases checked: {gaps} gap, {stricter} stricter, {ok} ok"
+        f"{total} cases checked: {gaps} gap, {stricter} stricter, {ok} ok, "
+        f"{len(ERRORS)} errored"
     )
     for finding in FINDINGS:
         if finding.verdict == STRICTER:
             terminalreporter.write_line(finding.message)
+    for case, error in ERRORS:
+        terminalreporter.write_line(_error_message(case, error))
 
 
 @pytest.fixture
