@@ -6,9 +6,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "tests.settings")
 
-import django  # noqa: E402 - settings must be chosen first
+import django
 
-django.setup()  # noqa: E402
+django.setup()
 
 
 def pytest_configure(config):

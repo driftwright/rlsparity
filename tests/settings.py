@@ -2,7 +2,7 @@
 
 import os
 
-SECRET_KEY = "test-only-placeholder-not-for-deployment"  # noqa: S105
+SECRET_KEY = "test-only-placeholder-not-for-deployment"
 DEBUG = True
 
 INSTALLED_APPS = [
