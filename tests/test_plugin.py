@@ -14,6 +14,8 @@ from rlsparity import (
     ListCase,
     NegativeControlFailed,
     Principal,
+    RoleMissingWriteGrant,
+    WriteCase,
     ensure_roles,
 )
 from rlsparity.compare import compare, compare_ids
@@ -61,9 +63,32 @@ def insert_view(request, pk):
     with connection.cursor() as cursor:
         cursor.execute(
             sql.SQL("INSERT INTO {} (id, owner_id) VALUES (%s, %s)").format(sql.Identifier(TABLE)),
-            [99, request.user.pk],
+            [99, int(request.POST.get("owner_id", request.user.pk))],
         )
     return HttpResponse(status=201)
+
+
+def update_owner_view(request, owner, pk):
+    if request.method not in ("PUT", "PATCH"):
+        return HttpResponse(status=405)
+    if request.user.is_anonymous:
+        return HttpResponse(status=403)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL("UPDATE {} SET owner_id = %s WHERE id = %s").format(sql.Identifier(TABLE)),
+            [owner, pk],
+        )
+    return HttpResponse(status=204)
+
+
+def delete_view(request, pk):
+    if request.method != "DELETE":
+        return HttpResponse(status=405)
+    if request.user.is_anonymous:
+        return HttpResponse(status=403)
+    with connection.cursor() as cursor:
+        cursor.execute(sql.SQL("DELETE FROM {} WHERE id = %s").format(sql.Identifier(TABLE)), [pk])
+    return HttpResponse(status=204)
 
 
 def _note_ids(owner_id=None):
@@ -115,6 +140,8 @@ urlpatterns = [
 ] + [
     path("anon/<int:pk>/", anon_denied_view),
     path("insert/<int:pk>/", insert_view),
+    path("write/update/<int:owner>/<int:pk>/", update_owner_view),
+    path("write/delete/<int:pk>/", delete_view),
     path("list/leaky/", leaky_list_view),
     path("list/own/", own_list_view),
     path("list/denied/", denied_list_view),
@@ -158,15 +185,24 @@ def setup(db, client):
             sql.SQL(
                 "CREATE TABLE {t} (id integer PRIMARY KEY, owner_id integer NOT NULL);"
                 "ALTER TABLE {t} ENABLE ROW LEVEL SECURITY;"
-                "CREATE POLICY {p} ON {t} FOR SELECT "
+                "CREATE POLICY {p_select} ON {t} FOR SELECT "
+                "USING (current_setting('app.user_id', true) = owner_id::text);"
+                "CREATE POLICY {p_insert} ON {t} FOR INSERT "
+                "WITH CHECK (current_setting('app.user_id', true) = owner_id::text);"
+                "CREATE POLICY {p_update} ON {t} FOR UPDATE "
+                "USING (current_setting('app.user_id', true) = owner_id::text) "
+                "WITH CHECK (current_setting('app.user_id', true) = owner_id::text);"
+                "CREATE POLICY {p_delete} ON {t} FOR DELETE "
                 "USING (current_setting('app.user_id', true) = owner_id::text);"
                 "GRANT USAGE ON SCHEMA public TO {enforced}, {bypass};"
-                "GRANT SELECT ON {t} TO {enforced}, {bypass};"
-                "GRANT INSERT ON {t} TO {bypass};"
+                "GRANT SELECT, INSERT, UPDATE, DELETE ON {t} TO {enforced}, {bypass};"
                 "GRANT SELECT ON auth_user TO {bypass}"
             ).format(
                 t=sql.Identifier(TABLE),
-                p=sql.Identifier(POLICY),
+                p_select=sql.Identifier(f"{POLICY}_select"),
+                p_insert=sql.Identifier(f"{POLICY}_insert"),
+                p_update=sql.Identifier(f"{POLICY}_update"),
+                p_delete=sql.Identifier(f"{POLICY}_delete"),
                 enforced=sql.Identifier(ENFORCED_ROLE),
                 bypass=sql.Identifier(BYPASS_ROLE),
             )
@@ -194,6 +230,18 @@ def case(principal, url, pk):
 
 def list_case(principal, url, ids="results.*.id"):
     return ListCase(principal=principal, url=url, model=NoteModel, ids=ids)
+
+
+def write_case(principal, url, *, pk=None, values=None, method="POST", data=None):
+    return WriteCase(
+        principal=principal,
+        url=url,
+        model=NoteModel,
+        pk=pk,
+        values=values,
+        method=method,
+        data=data,
+    )
 
 
 def test_gap_raises_with_message(setup):
@@ -528,6 +576,354 @@ def test_check_all_mixes_row_and_list_cases(setup):
     assert [finding.verdict for finding in info.value.findings] == ["GAP"]
 
 
+def test_write_update_gap_raises(setup):
+    checker = setup.make(context=set_user_id, allowed_statuses={201, 204})
+    with pytest.raises(ParityFailure) as info:
+        checker.check(
+            write_case(
+                Principal(setup.bob, label="bob"),
+                f"/write/update/{setup.bob.pk}/1/",
+                pk=1,
+                values={"owner_id": setup.bob.pk},
+                method="PUT",
+            )
+        )
+
+    finding = info.value.findings[0]
+    assert finding.verdict == "GAP"
+    assert finding.operation == "update"
+    assert (finding.view_allowed, finding.policy_allowed) == (True, False)
+    assert finding.view_status == 204
+    assert finding.method == "PUT"
+    assert finding.model == "NoteModel"
+    assert finding.pk == 1
+
+    message = str(info.value)
+    assert "GAP" in message
+    assert f"PUT /write/update/{setup.bob.pk}/1/" in message
+    assert "bob" in message
+    assert "update of NoteModel.1" in message
+
+
+def test_write_update_to_a_foreign_owner_is_a_gap(setup):
+    checker = setup.make(context=set_user_id, allowed_statuses={201, 204})
+    with pytest.raises(ParityFailure) as info:
+        checker.check(
+            write_case(
+                Principal(setup.bob, label="bob"),
+                "/write/update/0/2/",
+                pk=2,
+                values={"owner_id": 0},
+                method="PUT",
+            )
+        )
+
+    finding = info.value.findings[0]
+    assert finding.verdict == "GAP"
+    assert finding.policy_allowed is False
+    assert "update of NoteModel.2" in str(info.value)
+
+
+def test_write_delete_gap_raises(setup):
+    checker = setup.make(context=set_user_id, allowed_statuses={201, 204})
+    with pytest.raises(ParityFailure) as info:
+        checker.check(
+            write_case(
+                Principal(setup.bob, label="bob"),
+                "/write/delete/1/",
+                pk=1,
+                method="DELETE",
+            )
+        )
+
+    finding = info.value.findings[0]
+    assert finding.verdict == "GAP"
+    assert finding.operation == "delete"
+    assert finding.policy_allowed is False
+    assert "DELETE /write/delete/1/" in str(info.value)
+    assert "delete of NoteModel.1" in str(info.value)
+
+
+def test_write_create_with_a_foreign_owner_is_a_gap(setup):
+    checker = setup.make(context=set_user_id, allowed_statuses={201, 204})
+    with pytest.raises(ParityFailure) as info:
+        checker.check(
+            write_case(
+                Principal(setup.bob, label="bob"),
+                "/insert/1/",
+                values={"id": 99, "owner_id": 0},
+                data={"note": "hello", "owner_id": "0"},
+                method="POST",
+            )
+        )
+
+    finding = info.value.findings[0]
+    assert finding.verdict == "GAP"
+    assert finding.operation == "insert"
+    assert finding.policy_allowed is False
+    assert "POST /insert/1/" in str(info.value)
+    assert "the insert for bob" in str(info.value)
+
+
+def test_matching_update_is_ok(setup):
+    checker = setup.make(context=set_user_id, allowed_statuses={201, 204})
+    finding = checker.check(
+        write_case(
+            Principal(setup.alice, label="alice"),
+            f"/write/update/{setup.alice.pk}/1/",
+            pk=1,
+            values={"owner_id": setup.alice.pk},
+            method="PUT",
+        )
+    )
+
+    assert finding.verdict == "OK"
+    assert (finding.view_allowed, finding.policy_allowed) == (True, True)
+    assert finding.view_status == 204
+
+
+def test_matching_denied_update_is_ok(setup):
+    checker = setup.make(context=set_user_id, allowed_statuses={201, 204})
+    finding = checker.check(
+        write_case(
+            Principal(setup.bob, label="bob"),
+            "/deny/1/",
+            pk=1,
+            values={"owner_id": setup.bob.pk},
+            method="PUT",
+        )
+    )
+
+    assert finding.verdict == "OK"
+    assert (finding.view_allowed, finding.policy_allowed) == (False, False)
+    assert finding.view_status == 403
+
+
+def test_write_stricter_is_reported_not_a_failure(setup):
+    checker = setup.make(context=set_user_id, allowed_statuses={201, 204})
+    finding = checker.check(
+        write_case(
+            Principal(setup.alice, label="alice"),
+            "/deny/1/",
+            pk=1,
+            values={"owner_id": setup.alice.pk},
+            method="PUT",
+        )
+    )
+
+    assert finding.verdict == "STRICTER"
+    assert finding.is_failure is False
+    assert (finding.view_allowed, finding.policy_allowed) == (False, True)
+    assert finding.view_status == 403
+    assert "policy allows the update of NoteModel.1 for alice" in finding.message
+
+
+def test_operation_defaults_from_the_method(setup):
+    checker = setup.make(context=set_user_id, allowed_statuses={201, 204})
+    findings = checker.check_all(
+        [
+            write_case(
+                Principal(setup.alice, label="alice"),
+                f"/write/update/{setup.alice.pk}/1/",
+                pk=1,
+                values={"owner_id": setup.alice.pk},
+                method="PUT",
+            ),
+            write_case(
+                Principal(setup.bob, label="bob"),
+                "/write/delete/2/",
+                pk=2,
+                method="DELETE",
+            ),
+        ]
+    )
+
+    assert [finding.verdict for finding in findings] == ["OK", "OK"]
+    assert [finding.operation for finding in findings] == ["update", "delete"]
+
+
+def test_operation_override_beats_the_method(setup):
+    checker = setup.make(context=set_user_id, allowed_statuses={201, 204})
+    with pytest.raises(ParityFailure) as info:
+        checker.check(
+            WriteCase(
+                principal=Principal(setup.bob, label="bob"),
+                url="/insert/1/",
+                model=NoteModel,
+                pk=1,
+                values={"id": 99, "owner_id": setup.bob.pk},
+                method="POST",
+                data={"note": "hello", "owner_id": str(setup.bob.pk)},
+                operation="update",
+            )
+        )
+
+    finding = info.value.findings[0]
+    assert finding.verdict == "GAP"
+    assert finding.operation == "update"
+    assert (finding.view_allowed, finding.policy_allowed) == (True, False)
+
+
+def test_invalid_operation_and_get_method_are_errors(setup):
+    checker = setup.make(context=set_user_id, allowed_statuses={201, 204})
+    cases = [
+        WriteCase(
+            principal=Principal(setup.alice, label="alice"),
+            url="/write/update/1/1/",
+            model=NoteModel,
+            pk=1,
+            values={"owner_id": setup.alice.pk},
+            method="PUT",
+            operation="select",
+        ),
+        WriteCase(
+            principal=Principal(setup.alice, label="alice"),
+            url="/write/update/1/1/",
+            model=NoteModel,
+            pk=1,
+            method="GET",
+        ),
+    ]
+    with pytest.raises(ParityFailure) as info:
+        checker.check_all(cases)
+
+    assert info.value.findings == []
+    assert [type(error) for _, error in info.value.errors] == [ValueError, ValueError]
+    assert "unsupported write operation 'select'" in str(info.value.errors[0][1])
+    assert "for method 'GET'" in str(info.value.errors[1][1])
+
+
+def test_write_cases_do_not_mutate_the_database(setup):
+    checker = setup.make(context=set_user_id, allowed_statuses={201, 204})
+    with pytest.raises(ParityFailure) as info:
+        checker.check(
+            write_case(
+                Principal(setup.bob, label="bob"),
+                f"/write/update/{setup.bob.pk}/1/",
+                pk=1,
+                values={"owner_id": setup.bob.pk},
+                method="PUT",
+            )
+        )
+    assert info.value.findings[0].verdict == "GAP"
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL("SELECT owner_id FROM {} WHERE id = %s").format(sql.Identifier(TABLE)),
+            [1],
+        )
+        assert cursor.fetchone()[0] == setup.alice.pk
+        cursor.execute("SELECT current_user = session_user")
+        assert cursor.fetchone()[0] is True
+
+
+def test_write_case_state_is_clean_after_an_error(setup):
+    checker = setup.make(context=set_user_id, allowed_statuses={201, 204})
+    bad = write_case(
+        Principal(setup.bob, label="bob"),
+        "/insert/1/",
+        values={"id": 99, "owner_id": setup.bob.pk},
+        data={"owner_id": str(setup.bob.pk)},
+        method="POST",
+    )
+    with pytest.raises(ParityFailure) as info:
+        checker.check_all([bad])
+
+    assert info.value.findings == []
+    ((error_case, error),) = info.value.errors
+    assert error_case is bad
+    assert "unclassified status 400" in str(error)
+
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT current_user = session_user")
+        assert cursor.fetchone()[0] is True
+
+    finding = checker.check(
+        write_case(
+            Principal(setup.alice, label="alice"),
+            f"/write/update/{setup.alice.pk}/1/",
+            pk=1,
+            values={"owner_id": setup.alice.pk},
+            method="PUT",
+        )
+    )
+    assert finding.verdict == "OK"
+
+
+def test_missing_write_grant_is_a_precondition_error(setup):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL("REVOKE UPDATE ON {} FROM {}").format(
+                sql.Identifier(TABLE), sql.Identifier(ENFORCED_ROLE)
+            )
+        )
+
+    checker = setup.make(context=set_user_id, allowed_statuses={201, 204})
+    with pytest.raises(RoleMissingWriteGrant) as info:
+        checker.check(
+            write_case(
+                Principal(setup.alice, label="alice"),
+                f"/write/update/{setup.alice.pk}/1/",
+                pk=1,
+                values={"owner_id": setup.alice.pk},
+                method="PUT",
+            )
+        )
+
+    message = str(info.value)
+    assert f"GRANT UPDATE ON {TABLE} TO {ENFORCED_ROLE}" in message
+
+
+def test_check_all_mixes_row_list_and_write_cases(setup):
+    checker = setup.make(context=set_user_id, allowed_statuses={200, 201, 204})
+    findings = checker.check_all(
+        [
+            case(Principal(setup.alice, label="alice"), "/allow/1/", 1),
+            list_case(Principal(setup.alice, label="alice"), "/list/own/"),
+            write_case(
+                Principal(setup.alice, label="alice"),
+                f"/write/update/{setup.alice.pk}/1/",
+                pk=1,
+                values={"owner_id": setup.alice.pk},
+                method="PUT",
+            ),
+        ]
+    )
+
+    assert [finding.verdict for finding in findings] == ["OK", "OK", "OK"]
+    assert [getattr(finding, "operation", None) for finding in findings] == [
+        None,
+        None,
+        "update",
+    ]
+
+
+def test_write_case_logs_the_client_out(setup):
+    checker = setup.make(context=set_user_id, allowed_statuses={201, 204})
+    finding = checker.check(
+        write_case(
+            Principal(setup.alice, label="alice"),
+            f"/write/update/{setup.alice.pk}/1/",
+            pk=1,
+            values={"owner_id": setup.alice.pk},
+            method="PUT",
+        )
+    )
+    assert finding.verdict == "OK"
+    assert "_auth_user_id" not in checker.client.session
+
+    with pytest.raises(ParityFailure):
+        checker.check(
+            write_case(
+                Principal(setup.bob, label="bob"),
+                "/write/delete/1/",
+                pk=1,
+                method="DELETE",
+            )
+        )
+    assert "_auth_user_id" not in checker.client.session
+
+
 def test_principal_label_uses_a_provided_label():
     assert principal_label(Principal(SimpleNamespace(pk=1), label="alice")) == "alice"
 
@@ -545,6 +941,8 @@ def test_package_exports():
         "ParityFailure", "Principal", "Case", "row_visible", "visible_ids",
         "probe_view", "probe_view_ids", "Finding", "compare",
         "ListCase", "ListFinding", "compare_ids",
+        "WriteCase", "WriteFinding", "compare_write", "write_allowed",
+        "check_write_privilege", "RoleMissingWriteGrant",
     ):  # fmt: skip
         assert name in rlsparity.__all__
         assert getattr(rlsparity, name) is not None
