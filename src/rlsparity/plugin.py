@@ -19,6 +19,7 @@ from rlsparity.probes import (
     visible_ids,
     write_allowed,
 )
+from rlsparity.report import error_case_message
 
 FINDINGS = []
 ERRORS = []
@@ -46,8 +47,8 @@ def _operation(case):
 
 
 def _error_message(case, error):
-    label = principal_label(_principal(case.principal))
-    return f"ERROR  {_method(case)} {case.url}  as {label}\n       {type(error).__name__}: {error}"
+    """Format the two-line ERROR text used by the terminal summary."""
+    return error_case_message(case, error)
 
 
 def _id_extractor(ids):

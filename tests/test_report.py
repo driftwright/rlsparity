@@ -1,9 +1,14 @@
 import json
 from decimal import Decimal
+from types import SimpleNamespace
 from uuid import UUID
 
-from rlsparity import SCHEMA_VERSION, build_report, write_report
+from django.contrib.auth.models import AnonymousUser
+
+from rlsparity import SCHEMA_VERSION, Grant, Principal, build_report, write_report
 from rlsparity.compare import compare, compare_ids, compare_write
+from rlsparity.grants import order_grants
+from rlsparity.plugin import _error_message
 
 GAP_MESSAGE = (
     "GAP  GET /a/1/  as bob\n"
@@ -233,3 +238,144 @@ def test_report_api_is_exported():
     assert rlsparity.write_report is write_report
     for name in ("SCHEMA_VERSION", "build_report", "write_report"):
         assert name in rlsparity.__all__
+
+
+def error_case(**overrides):
+    values = {
+        "url": "/notes/999/",
+        "model": "notes.Note",
+        "pk": 999,
+        "principal": Principal(None, label="bob"),
+        "method": "GET",
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def test_build_report_keeps_errors_in_checked_order():
+    report = build_report(
+        [
+            compare(True, True, url="/ok/", pk=1),
+            (error_case(), RuntimeError("row 999 is not visible")),
+            compare(True, True, url="/ok/", pk=2),
+        ]
+    )
+
+    assert [case["verdict"] for case in report["cases"]] == ["OK", "ERROR", "OK"]
+    assert report["cases"][1] == {
+        "kind": "detail",
+        "verdict": "ERROR",
+        "method": "GET",
+        "url": "/notes/999/",
+        "principal": "bob",
+        "model": "notes.Note",
+        "view_status": None,
+        "message": ("ERROR  GET /notes/999/  as bob\n       RuntimeError: row 999 is not visible"),
+        "pk": 999,
+        "view_allowed": None,
+        "row_visible": None,
+        "error": {"type": "RuntimeError", "message": "row 999 is not visible"},
+    }
+    assert report["summary"] == {"cases": 3, "gap": 0, "stricter": 0, "ok": 2, "errored": 1}
+    assert report["mismatches"] == []
+
+
+def test_an_error_uses_the_terminal_message_and_keeps_nulls_for_uncomputed_fields():
+    case = error_case()
+    error = RuntimeError("row 999 is not visible")
+
+    case_dict = build_report([(case, error)])["cases"][0]
+
+    assert case_dict["message"] == (
+        "ERROR  GET /notes/999/  as bob\n       RuntimeError: row 999 is not visible"
+    )
+    assert case_dict["message"] == _error_message(case, error)
+    assert case_dict["view_status"] is None
+    assert case_dict["view_allowed"] is None
+    assert case_dict["row_visible"] is None
+
+
+def test_error_kinds_are_detected_from_the_case():
+    from rlsparity import ListCase, WriteCase
+
+    write = WriteCase(
+        principal=Principal(None, label="bob"),
+        url="/w/1/",
+        model="notes.Note",
+        pk=1,
+        method="POST",
+    )
+    listing = ListCase(
+        principal=Principal(None, label="bob"),
+        url="/l/",
+        model="notes.Note",
+        ids="results.*.id",
+    )
+
+    write_dict, list_dict = build_report(
+        [(write, ValueError("bad operation")), (listing, ValueError("broken"))]
+    )["cases"]
+
+    assert write_dict["kind"] == "write"
+    assert write_dict["operation"] is None
+    assert write_dict["pk"] == 1
+    assert write_dict["view_allowed"] is None
+    assert write_dict["row_visible"] is None
+    assert write_dict["error"] == {"type": "ValueError", "message": "bad operation"}
+    assert list_dict["kind"] == "list"
+    assert list_dict["view_ids"] is None
+    assert list_dict["visible_ids"] is None
+    assert list_dict["leaked"] is None
+    assert list_dict["omitted"] is None
+
+
+def test_an_anonymous_principal_keeps_its_label_in_an_error():
+    labelled = error_case(principal=Principal(AnonymousUser(), label="anon"))
+    unlabelled = error_case(principal=Principal(AnonymousUser()))
+
+    labelled_dict, unlabelled_dict = build_report(
+        [(labelled, RuntimeError("boom")), (unlabelled, RuntimeError("boom"))]
+    )["cases"]
+
+    assert labelled_dict["principal"] == "anon"
+    assert unlabelled_dict["principal"] == "anonymous"
+
+
+def test_order_grants_deduplicates_and_sorts():
+    schema = Grant("rlsparity_enforced", "USAGE", "schema", "public")
+    enforced = Grant("rlsparity_enforced", "SELECT", "table", "notes_note")
+    bypass = Grant("rlsparity_bypass", "SELECT", "table", "notes_note")
+
+    assert order_grants([bypass, enforced, schema, enforced]) == [schema, enforced, bypass]
+
+
+def test_build_report_lists_deduplicated_missing_grants():
+    schema = Grant("rlsparity_enforced", "USAGE", "schema", "public")
+    enforced = Grant("rlsparity_enforced", "SELECT", "table", "notes_note")
+    bypass = Grant("rlsparity_bypass", "SELECT", "table", "notes_note")
+
+    report = build_report([], [bypass, enforced, schema, enforced])
+
+    assert report["missing_grants"] == [
+        {
+            "role": "rlsparity_enforced",
+            "privilege": "USAGE",
+            "kind": "schema",
+            "name": "public",
+            "sql": 'GRANT USAGE ON SCHEMA "public" TO "rlsparity_enforced"',
+        },
+        {
+            "role": "rlsparity_enforced",
+            "privilege": "SELECT",
+            "kind": "table",
+            "name": "notes_note",
+            "sql": 'GRANT SELECT ON "notes_note" TO "rlsparity_enforced"',
+        },
+        {
+            "role": "rlsparity_bypass",
+            "privilege": "SELECT",
+            "kind": "table",
+            "name": "notes_note",
+            "sql": 'GRANT SELECT ON "notes_note" TO "rlsparity_bypass"',
+        },
+    ]

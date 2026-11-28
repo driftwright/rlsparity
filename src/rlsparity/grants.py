@@ -53,6 +53,11 @@ class Grant:
         return _grant_sql(self.role, self.privilege, self.kind, self.name)
 
 
+def order_grants(grants):
+    """Deduplicate grants and sort them into the report order."""
+    return sorted(set(grants), key=_grant_order)
+
+
 def missing_grants(connection, cases, extra_tables=()):
     """Return the grants the parity roles still need, one per statement.
 
@@ -64,7 +69,7 @@ def missing_grants(connection, cases, extra_tables=()):
     ensure_roles(connection)
     required = _required_grants(connection, list(cases), extra_tables)
     missing = [grant for grant in required if not _grant_present(connection, grant)]
-    return sorted(missing, key=_grant_order)
+    return order_grants(missing)
 
 
 def check_grants(connection, cases, extra_tables=()):

@@ -25,6 +25,7 @@ from rlsparity.plugin import (
     FINDINGS,
     ParityChecker,
     ParityFailure,
+    _error_message,
     pytest_terminal_summary,
 )
 
@@ -1053,3 +1054,15 @@ def test_summary_prints_when_only_errors_are_recorded():
     assert reporter.lines[0] == "rlsparity"
     assert reporter.lines[1] == "1 cases checked: 0 gap, 0 stricter, 0 ok, 1 errored"
     assert any("RuntimeError: boom" in line for line in reporter.lines[2:])
+
+
+def test_error_message_matches_the_report_module():
+    from rlsparity.report import error_case_message
+
+    case = summary_case()
+    error = RuntimeError("boom")
+
+    assert _error_message(case, error) == error_case_message(case, error)
+    assert _error_message(case, error) == (
+        "ERROR  GET /error/  as alice\n       RuntimeError: boom"
+    )

@@ -2,11 +2,13 @@
 
 import json
 from collections.abc import Iterable
+from dataclasses import replace
 from pathlib import Path
-from typing import TypedDict
+from typing import Any, TypedDict
 
 from rlsparity.compare import GAP, OK, STRICTER, Finding, ListFinding, WriteFinding
-from rlsparity.grants import Grant
+from rlsparity.grants import Grant, order_grants
+from rlsparity.labels import principal_label
 
 SCHEMA_VERSION = 1
 
@@ -39,8 +41,8 @@ class CaseDict(TypedDict, total=False):
     pk: JSONScalar
     view_allowed: bool | None
     row_visible: bool | None
-    view_ids: list[JSONScalar]
-    visible_ids: list[JSONScalar]
+    view_ids: list[JSONScalar] | None
+    visible_ids: list[JSONScalar] | None
     leaked: list[JSONScalar] | None
     omitted: list[JSONScalar] | None
     error: ErrorDict
@@ -68,7 +70,38 @@ class ReportDict(TypedDict):
     missing_grants: list[MissingGrantDict]
 
 
-Record = Finding | ListFinding | WriteFinding
+Record = Finding | ListFinding | WriteFinding | tuple[Any, BaseException]
+
+
+def _error_principal(principal):
+    """Treat an ``AnonymousUser`` exactly like ``Principal(None)``, keeping the label."""
+    if getattr(getattr(principal, "user", None), "is_anonymous", False) is True:
+        return replace(principal, user=None)
+    return principal
+
+
+def _method(case):
+    method = getattr(case, "method", "GET") or "GET"
+    return method.upper() if isinstance(method, str) else "GET"
+
+
+def _model_label(case):
+    meta = getattr(case.model, "_meta", None)
+    return getattr(meta, "label", None) or getattr(case.model, "__name__", str(case.model))
+
+
+def error_case_message(case, error):
+    """Format the two-line ERROR text shared by the terminal summary and the report."""
+    label = principal_label(_error_principal(case.principal))
+    return f"ERROR  {_method(case)} {case.url}  as {label}\n       {type(error).__name__}: {error}"
+
+
+def _case_kind(case):
+    if hasattr(case, "operation"):
+        return "write"
+    if hasattr(case, "ids"):
+        return "list"
+    return "detail"
 
 
 def _json_scalar(value):
@@ -121,7 +154,39 @@ def _write_case(finding):
     }
 
 
+def _error_case(case, error):
+    kind = _case_kind(case)
+    common = {
+        "kind": kind,
+        "verdict": "ERROR",
+        "method": _method(case),
+        "url": case.url,
+        "principal": principal_label(_error_principal(case.principal)),
+        "model": _model_label(case),
+        "view_status": None,
+        "message": error_case_message(case, error),
+    }
+    if kind == "write":
+        body = {
+            "operation": getattr(case, "operation", None),
+            "pk": _json_scalar(getattr(case, "pk", None)),
+            "view_allowed": None,
+            "row_visible": None,
+        }
+    elif kind == "list":
+        body = {"view_ids": None, "visible_ids": None, "leaked": None, "omitted": None}
+    else:
+        body = {
+            "pk": _json_scalar(getattr(case, "pk", None)),
+            "view_allowed": None,
+            "row_visible": None,
+        }
+    return {**common, **body, "error": {"type": type(error).__name__, "message": str(error)}}
+
+
 def _case(record):
+    if isinstance(record, tuple):
+        return _error_case(*record)
     if isinstance(record, ListFinding):
         return _list_case(record)
     if isinstance(record, WriteFinding):
@@ -153,7 +218,7 @@ def build_report(records: Iterable[Record], grants: Iterable[Grant] = ()) -> Rep
             for index, case in enumerate(cases)
             if case["verdict"] in (GAP, STRICTER)
         ],
-        "missing_grants": [_grant_dict(grant) for grant in grants],
+        "missing_grants": [_grant_dict(grant) for grant in order_grants(grants)],
     }
 
 
