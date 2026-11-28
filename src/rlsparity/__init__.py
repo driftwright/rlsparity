@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Any
 
-from rlsparity.compare import Finding, compare
+from rlsparity.compare import Finding, ListFinding, compare, compare_ids
 from rlsparity.plugin import ParityFailure
 from rlsparity.preconditions import (
     NegativeControlFailed,
@@ -22,6 +22,8 @@ __all__ = [
     "ENFORCED_ROLE",
     "Case",
     "Finding",
+    "ListCase",
+    "ListFinding",
     "NegativeControlFailed",
     "ParityFailure",
     "PolicyUsesDatabaseUser",
@@ -33,6 +35,7 @@ __all__ = [
     "as_role",
     "check_preconditions",
     "compare",
+    "compare_ids",
     "ensure_roles",
     "probe_view",
     "probe_view_ids",
@@ -60,5 +63,17 @@ class Case:
     url: str
     model: Any
     pk: Any
+    method: str = "GET"
+    data: Any = None
+
+
+@dataclass
+class ListCase:
+    """A list endpoint whose returned row ids are compared with the policy."""
+
+    principal: Principal
+    url: str
+    model: Any
+    ids: Any
     method: str = "GET"
     data: Any = None
