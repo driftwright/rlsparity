@@ -37,6 +37,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   plus `SCHEMA_VERSION` for the versioned schema.
 - A "JSON report and CI" section in the README with a real report example and a
   GitHub Actions workflow that uploads the report as an artifact.
+- `rlsparity[drf]`: an optional extra for Django REST framework support.
+  `djangorestframework>=3.14` is the floor, and core never imports it.
+- `rlsparity.drf` with `drf_ids`, `drf_next_url` and `api_parity_checker`.
+  `drf_ids` reads ids from a top-level JSON list or a `results` envelope.
+  `drf_next_url` reads `next` and keeps only the path and query.
+- The `rlsparity_api` fixture: the same `ParityChecker` built on
+  `rest_framework.test.APIClient`.
+- `ListCase.next_url` and the `next_url` argument of `probe_view_ids`: follow
+  pages as the same principal and merge their ids, with a hard cap of 100 pages.
+- A "Django REST framework" section in the README with setup, a real GAP example
+  and the adapter limits.
+
+### Changed
+
+- View probes call `force_authenticate` when the client has it, so API clients
+  reach token and JWT views without the real authentication classes. Session
+  login still runs alongside it.
+- Under `rlsparity_api` the default statuses are allowed `{200, 201, 202, 204}`
+  and denied `{401, 403, 404}`. A 401 from a token, JWT or Basic view is denied
+  instead of unclassified. Explicit `RLSPARITY` settings still win.
 
 ## [0.1.0] - 2026-11-28
 

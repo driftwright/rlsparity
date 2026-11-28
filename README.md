@@ -285,6 +285,11 @@ ListCase(principal=Principal(bob, label="bob"), url="/notes/own/",
          model=Note, ids=ids_from_response)
 ```
 
+By default the checker reads one response. Pass `next_url` to follow pages. It
+receives a response and returns the next URL or `None`. The probe requests each
+page as the same principal and merges the ids. The DRF helper `drf_next_url`
+reads a `next` field, see "Django REST framework" below.
+
 The checker requests the URL with RLS bypassed. It then reads the ids the policy
 allows with RLS enforced. Every view id goes through the model's primary key
 type, so the JSON string `"3"` and the database value `3` compare as equal. A
@@ -394,6 +399,145 @@ same view, status and row, but it says `policy allows` where the GAP line says
 
 A matching allow or deny is OK. Writes go through the same verdict table as
 reads.
+
+### Django REST framework
+
+`rlsparity` ships an adapter for Django REST framework. It uses
+`rest_framework.test.APIClient`, authenticates each principal with
+`force_authenticate`, treats a 401 as denied by default and follows paginated
+lists so a leak on a later page is still a GAP. Core never imports
+`rest_framework`.
+
+#### Set up
+
+1. Install the extra. It needs `djangorestframework>=3.14`. DRF 3.17 and later
+   need Django 5.2, so a Django 4.2 project stays on DRF 3.16.
+
+```bash
+pip install "rlsparity[drf]"
+```
+
+2. Use the `rlsparity_api` fixture instead of `rlsparity`. It returns the same
+   `ParityChecker` built on an `APIClient`. The `context` callable and the rest
+   of `RLSPARITY` work as before.
+
+3. Declare the cases. A paginated list passes `drf_ids()` and `drf_next_url`.
+   `drf_ids()` reads a top-level JSON list or a `results` list.
+   `drf_next_url` reads `next` and keeps only the path and query, so a proxy or
+   the `testserver` host does not matter.
+
+```python
+from notes.models import Note
+from rlsparity import Case, ListCase, Principal, WriteCase
+from rlsparity.drf import drf_ids, drf_next_url
+
+
+def test_notes_list(rlsparity_api, rls_roles, alice):
+    finding = rlsparity_api.check(
+        ListCase(
+            principal=Principal(alice, label="alice"),
+            url="/api/notes/",
+            model=Note,
+            ids=drf_ids(),
+            next_url=drf_next_url,
+        )
+    )
+    assert finding.verdict == "OK"
+
+
+def test_notes_detail(rlsparity_api, rls_roles, alice, note_of_alice):
+    finding = rlsparity_api.check(
+        Case(
+            principal=Principal(alice, label="alice"),
+            url=f"/api/notes/{note_of_alice.pk}/",
+            model=Note,
+            pk=note_of_alice.pk,
+        )
+    )
+    assert finding.verdict == "OK"
+
+
+def test_notes_create(rlsparity_api, rls_roles, bob):
+    finding = rlsparity_api.check(
+        WriteCase(
+            principal=Principal(bob, label="bob"),
+            url="/api/notes/",
+            model=Note,
+            values={"owner_id": bob.pk, "title": "new"},
+            method="POST",
+            data={"title": "new"},
+        )
+    )
+    assert finding.verdict == "OK"
+```
+
+4. Set the request body format. `data` goes to `APIClient`, so the body follows
+   `REST_FRAMEWORK["TEST_REQUEST_DEFAULT_FORMAT"]`. Set it to `"json"` when the
+   views expect JSON.
+
+```python
+# myproject/settings_test.py
+REST_FRAMEWORK = {"TEST_REQUEST_DEFAULT_FORMAT": "json"}
+```
+
+5. Optional statuses. Under `rlsparity_api` the defaults are allowed
+   `{200, 201, 202, 204}` and denied `{401, 403, 404}`. DRF answers 401 when the
+   first authentication class sends an `authenticate_header`, for example Token,
+   JWT or Basic. Explicit `RLSPARITY` settings always win.
+
+```python
+RLSPARITY = {
+    "context": set_context,
+    "allowed_statuses": {200, 201, 202, 204},
+    "denied_statuses": {401, 403, 404},
+}
+```
+
+#### What you see
+
+This is a demo run of a leaky paginated viewset. Alice owns the first three
+visible rows and the leaked row is on page 2. Following `next` finds it. The demo
+model is labelled `contenttypes.Note` because it borrows that app label.
+
+```
+GAP  GET /api/notes-leaky/  as alice
+     view returned 200 with RLS bypassed; leaked ids [3] from model contenttypes.Note to alice under RLS
+```
+
+Without `next_url` the same check reads page 1 only. It reports STRICTER when
+the paginator hides rows the policy allows, so a leak on page 2 is missed.
+
+#### Hyperlinked serializers
+
+A `HyperlinkedModelSerializer` returns a `url` and no `id`. Pass your own
+callable to `ids` and read the primary key from the URL:
+
+```python
+def ids_from_url(response):
+    rows = response.json()["results"]
+    return [row["url"].rstrip("/").rsplit("/", 1)[-1] for row in rows]
+
+
+ListCase(principal=Principal(bob, label="bob"), url="/api/notes/",
+         model=Note, ids=ids_from_url, next_url=drf_next_url)
+```
+
+#### DRF limits
+
+- `force_authenticate` skips the real authentication classes. A bug in token or
+  JWT parsing is not found.
+- `drf_ids` reads only a top-level list or a `results` envelope. A custom
+  paginator needs its own `ids` and `next_url` callables, the same way as a plain
+  Django view.
+- Page following stops after 100 pages and raises a clear error, so a broken
+  `next` link cannot loop forever.
+- A later page that returns a status outside the allowed set raises an error.
+  The first page decides whether the view is denied.
+- Throttling and serializer validation are not checked. A 400 means the declared
+  `data` is wrong. A 429 means turn throttling off in the test settings.
+- For writes, `values` must still match what the serializer writes.
+- ADRF and async views are out of scope.
+- DRF 3.14 is the minimum. DRF 3.17 and later need Django 5.2.
 
 ### JSON report and CI
 
@@ -589,8 +733,9 @@ connection role so `ensure_roles` can create the two parity roles. Set
 - Write checks replay one declared statement. Multi-statement writes, triggers
   and side effects are not covered. `values` must match what the view really
   writes, or the answer describes the declared write instead.
-- List checks read a single response. Pagination is not handled: the view must
-  return every row on one response.
+- List checks read a single response unless you pass `next_url`, which follows
+  pages until the callable returns `None` (the DRF helper `drf_next_url` does
+  this). Without `next_url` the view must return every row on one response.
 - Policies must be keyed on session settings applied through `context`, not on
   `current_user` or `session_user` (`SET ROLE` does not change `session_user`).
   A policy that uses either raises a `PolicyUsesDatabaseUser` precondition error;
