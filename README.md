@@ -183,9 +183,8 @@ def test_correct_view_matches_the_policy(rlsparity, rls_roles, bob, note_of_alic
 `check` returns a `Finding` and raises `ParityFailure` for a failing case.
 `check_all([...])` runs several cases and raises once at the end.
 
-`Case` defaults to `method="GET"`. For a write endpoint, set `method="POST"`
-(or `PUT`, `PATCH`, `DELETE`) and pass optional `data={...}`; non-GET requests
-are rolled back.
+`Case` defaults to `method="GET"`. For a create, update or delete endpoint, use
+`WriteCase` (see below). Non-GET requests are rolled back.
 
 ### List endpoints
 
@@ -252,7 +251,86 @@ STRICTER  GET /notes/partial/  as alice
 ```
 
 A denied response gives an empty set of view ids. If the policy also allows
-nothing, the case is OK. `check_all` accepts `Case` and `ListCase` in one list.
+nothing, the case is OK. `check_all` accepts `Case`, `ListCase` and `WriteCase`
+in one list.
+
+### Write endpoints
+
+A write check compares what a create, update or delete endpoint does with what
+the write policy allows for the principal. The view runs with RLS bypassed. The
+policy side replays the same single statement under the enforced role.
+
+1. Grant the writes to both roles. The view runs as the bypass role, the policy
+   as the enforced role. A create also needs the id sequence:
+
+```sql
+GRANT INSERT, UPDATE, DELETE ON notes_note TO rlsparity_enforced, rlsparity_bypass;
+GRANT USAGE ON SEQUENCE notes_note_id_seq TO rlsparity_enforced, rlsparity_bypass;
+```
+
+2. Add the statuses the endpoint returns to `allowed_statuses`. Writes often
+   answer `201`, `204` or `302`, which are not in the default `{200}`:
+
+```python
+RLSPARITY = {
+    "context": set_context,
+    "allowed_statuses": {200, 201, 204, 302},
+    "denied_statuses": {403, 404},
+}
+```
+
+3. Declare a `WriteCase`. `pk` names the row for update and delete and is `None`
+   for insert. `values` maps database column names to the values the write sets.
+   `data` is forwarded to the view like `Case.data`. `operation` defaults from
+   the method: POST is insert, PUT and PATCH are update, DELETE is delete.
+
+```python
+from notes.models import Note
+from rlsparity import Principal, WriteCase
+
+WriteCase(
+    principal=Principal(bob, label="bob"),
+    url=f"/notes/{note_of_alice.pk}/update/",
+    model=Note,
+    pk=note_of_alice.pk,
+    values={"title": "x"},
+    method="PATCH",
+    data={"title": "x"},
+    operation="update",
+)
+```
+
+4. Run `check`, or `check_all` with any mix of case types.
+
+The view write and the policy write both run in savepoints that are always
+rolled back. The database is not changed.
+
+If the view allows a write that the policy rejects, the case is a GAP and the
+test fails. This is the `leaky_update` view in
+[`tests/demo/views.py`](tests/demo/views.py): bob updates alice's note, and the
+update policy hides that row from him.
+
+```
+GAP  PATCH /notes/1/leaky-update/  as bob
+     view returned 204 with RLS bypassed; policy rejects the update of contenttypes.Note.1 for bob under RLS
+```
+
+A create is a GAP in the same way when `WITH CHECK` rejects the new row. In this
+example, bob creates a note with alice as the owner through the `leaky_create`
+view:
+
+```
+GAP  POST /notes/create/2/leaky/  as bob
+     view returned 201 with RLS bypassed; policy rejects the insert for bob under RLS
+```
+
+If the view refuses a write that the policy allows, the case is STRICTER. It is
+reported and the test does not fail. The line is built like a GAP line, with the
+same view, status and row, but it says `policy allows` where the GAP line says
+`policy rejects`.
+
+A matching allow or deny is OK. Writes go through the same verdict table as
+reads.
 
 ### GAP and STRICTER
 
@@ -265,10 +343,9 @@ nothing, the case is OK. `check_all` accepts `Case` and `ListCase` in one list.
 
 ### Current limits
 
-- The view probe can issue `GET`, `POST`, `PUT`, `PATCH` and `DELETE`
-  (`Case.method`, with optional `Case.data`); non-GET requests are rolled back.
-  The policy side is still SELECT visibility of the named row, not `WITH CHECK`
-  or insert, update and delete policies, so write-policy coverage is not claimed.
+- Write checks replay one declared statement. Multi-statement writes, triggers
+  and side effects are not covered. `values` must match what the view really
+  writes, or the answer describes the declared write instead.
 - List checks read a single response. Pagination is not handled: the view must
   return every row on one response.
 - Policies must be keyed on session settings applied through `context`, not on
