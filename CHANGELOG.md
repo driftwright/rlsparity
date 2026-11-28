@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ListFinding` and `compare_ids`: the view and visible id sets, the leaked and
   omitted ids, and the GAP, STRICTER or OK verdict.
 - `check` and `check_all` accept `Case` and `ListCase` in one run.
+- `WriteCase`: check a create, update or delete endpoint against the write
+  policy, including `WITH CHECK`.
+- `WriteFinding` and `compare_write`: the view and policy outcomes and the same
+  GAP, STRICTER or OK verdict as reads.
+- `write_allowed`: replay the single INSERT, UPDATE or DELETE under the enforced
+  role in a savepoint that is always rolled back.
+- `check_write_privilege` and `RoleMissingWriteGrant`: catch a missing write
+  grant up front instead of reading it as a policy rejection.
+- `check` and `check_all` accept `WriteCase` alongside `Case` and `ListCase`.
 - `check_preconditions` no longer needs a `pk`. Without one it runs the
   table-level checks and skips the per-row control.
 

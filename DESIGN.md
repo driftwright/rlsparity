@@ -120,6 +120,8 @@ GAP  GET /photos/12/  as bob
 - PostgreSQL only, Django >= 4.2, pytest.
 - Read access (GET) on a single object endpoint, plus list endpoints compared by the
   set of ids returned.
+- Write access (POST, PUT, PATCH, DELETE) on a single object, compared with the
+  matching INSERT, UPDATE or DELETE policy, including `WITH CHECK`.
 - Principals are Django users (or anonymous); session context via a user-supplied
   callable.
 - Explicitly declared cases. No discovery.
@@ -127,7 +129,6 @@ GAP  GET /photos/12/  as bob
 
 ### Not in the MVP
 
-- Writes (INSERT/UPDATE/DELETE, `WITH CHECK`).
 - Automatic enumeration of URLs and objects.
 - Django REST framework specifics (plain responses work already).
 - Policies that depend on `current_user` instead of session settings.
@@ -169,4 +170,4 @@ Each step is meant to stay under about 250 changed lines and five files.
 9. **CI and docs.** GitHub Actions with a PostgreSQL service for Django 4.2, 5.x
    and Python 3.10 to 3.13; usage section in the README.
 
-After the MVP: write operations, discovery from the URL conf, DRF helpers.
+After the MVP: discovery from the URL conf, DRF helpers.

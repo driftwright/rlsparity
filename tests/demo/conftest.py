@@ -31,7 +31,7 @@ def demo(settings, db):
     settings.SESSION_ENGINE = "django.contrib.sessions.backends.signed_cookies"
     settings.RLSPARITY = {
         "context": set_user_context,
-        "allowed_statuses": {200},
+        "allowed_statuses": {200, 201, 204},
         "denied_statuses": {403, 404},
     }
 
@@ -46,13 +46,26 @@ def demo(settings, db):
                 "owner_id integer NOT NULL, "
                 "title varchar(80) NOT NULL);"
                 "ALTER TABLE {t} ENABLE ROW LEVEL SECURITY;"
-                "CREATE POLICY {p} ON {t} FOR SELECT "
+                "CREATE POLICY {p_select} ON {t} FOR SELECT "
+                "USING (current_setting('app.user_id', true) = owner_id::text);"
+                "CREATE POLICY {p_insert} ON {t} FOR INSERT "
+                "WITH CHECK (current_setting('app.user_id', true) = owner_id::text);"
+                "CREATE POLICY {p_update} ON {t} FOR UPDATE "
+                "USING (current_setting('app.user_id', true) = owner_id::text) "
+                "WITH CHECK (current_setting('app.user_id', true) = owner_id::text);"
+                "CREATE POLICY {p_delete} ON {t} FOR DELETE "
                 "USING (current_setting('app.user_id', true) = owner_id::text);"
                 "GRANT USAGE ON SCHEMA public TO {enforced}, {bypass};"
-                "GRANT SELECT ON {t}, auth_user TO {enforced}, {bypass}"
+                "GRANT SELECT ON {t}, auth_user TO {enforced}, {bypass};"
+                "GRANT INSERT, UPDATE, DELETE ON {t} TO {enforced}, {bypass};"
+                "GRANT USAGE ON SEQUENCE {seq} TO {enforced}, {bypass}"
             ).format(
                 t=sql.Identifier(TABLE),
-                p=sql.Identifier(POLICY),
+                p_select=sql.Identifier(f"{POLICY}_select"),
+                p_insert=sql.Identifier(f"{POLICY}_insert"),
+                p_update=sql.Identifier(f"{POLICY}_update"),
+                p_delete=sql.Identifier(f"{POLICY}_delete"),
+                seq=sql.Identifier(f"{TABLE}_id_seq"),
                 enforced=sql.Identifier(ENFORCED_ROLE),
                 bypass=sql.Identifier(BYPASS_ROLE),
             )
