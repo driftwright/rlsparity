@@ -14,7 +14,9 @@ from rlsparity import (
     Principal,
     RoleMissingWriteGrant,
     WriteCase,
+    build_report,
 )
+from rlsparity.plugin import RECORDS
 
 
 def test_leaky_view_is_reported_as_a_gap(demo, checked):
@@ -334,3 +336,32 @@ def test_reported_grants_make_a_write_check_pass(demo, checked):
     finding = checked.check(checked_case)
     assert finding.verdict == "OK"
     assert checked.missing_grants([checked_case]) == []
+
+
+def test_report_records_a_detail_a_list_and_a_write_case(demo, checked):
+    RECORDS.clear()
+    bob = Principal(demo.bob, label="bob")
+    cases = [
+        Case(principal=bob, url=f"/notes/{demo.note_pk}/correct/", model=Note, pk=demo.note_pk),
+        ListCase(principal=bob, url="/notes/own/", model=Note, ids="results.*.id"),
+        WriteCase(
+            principal=bob,
+            url=f"/notes/{demo.note_pk}/leaky-update/",
+            model=Note,
+            pk=demo.note_pk,
+            values={"title": "updated"},
+            method="PATCH",
+        ),
+    ]
+    with pytest.raises(ParityFailure):
+        checked.check_all(cases)
+
+    report = build_report(RECORDS)
+
+    assert [(case["kind"], case["verdict"]) for case in report["cases"]] == [
+        ("detail", "OK"),
+        ("list", "OK"),
+        ("write", "GAP"),
+    ]
+    assert report["summary"] == {"cases": 3, "gap": 1, "stricter": 0, "ok": 2, "errored": 0}
+    assert report["mismatches"][0]["index"] == 2
