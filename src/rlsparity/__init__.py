@@ -102,6 +102,7 @@ class ListCase:
     ids: Any
     method: str = "GET"
     data: Any = None
+    next_url: Any = None
 
 
 @dataclass

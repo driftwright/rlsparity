@@ -36,8 +36,9 @@ def test_list_case_dataclass():
     assert case.ids == "results.*.id"
     assert case.method == "GET"
     assert case.data is None
+    assert case.next_url is None
     assert [field.name for field in dataclasses.fields(ListCase)] == [
-        "principal", "url", "model", "ids", "method", "data",
+        "principal", "url", "model", "ids", "method", "data", "next_url",
     ]  # fmt: skip
 
 

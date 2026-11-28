@@ -11,6 +11,7 @@ from rlsparity.roles import BYPASS_ROLE, as_role
 DEFAULT_ALLOWED_STATUSES = frozenset({200})
 DEFAULT_DENIED_STATUSES = frozenset({403, 404})
 SUPPORTED_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
+PAGE_CAP = 100
 
 
 class UnclassifiedStatusError(RuntimeError):
@@ -64,6 +65,8 @@ def probe_view(
         client.logout()
     else:
         client.force_login(principal.user)
+        if hasattr(client, "force_authenticate"):
+            client.force_authenticate(user=principal.user)
 
     request = getattr(client, method.lower())
     with as_role(connection, BYPASS_ROLE, context=context, user=principal.user):
@@ -96,11 +99,15 @@ def probe_view_ids(
     context=None,
     allowed_statuses=DEFAULT_ALLOWED_STATUSES,
     denied_statuses=DEFAULT_DENIED_STATUSES,
+    next_url=None,
 ):
     """Like :func:`probe_view`, also extracting ids from an allowed response.
 
     ``extract_ids(response)`` is called only when the response is allowed; a
-    denied response yields an empty ``ids``.
+    denied response yields an empty ``ids``. When ``next_url(response)`` returns
+    a URL, that page is requested as the same principal and its ids are merged;
+    following stops when it returns ``None``. At most :data:`PAGE_CAP` pages are
+    read, and the reported status and response stay the first page's.
     """
     outcome = probe_view(
         client,
@@ -114,4 +121,28 @@ def probe_view_ids(
         denied_statuses=denied_statuses,
     )
     ids = frozenset(extract_ids(outcome.response)) if outcome.allowed else frozenset()
+    if not outcome.allowed or next_url is None:
+        return ViewIdsOutcome(outcome.allowed, outcome.status, outcome.response, ids)
+
+    response = outcome.response
+    pages = 1
+    with as_role(connection, BYPASS_ROLE, context=context, user=principal.user):
+        while True:
+            following = next_url(response)
+            if following is None:
+                break
+            if pages >= PAGE_CAP:
+                raise RuntimeError(
+                    f"probe_view_ids stopped following pages from {url} after "
+                    f"{PAGE_CAP} pages; next_url kept returning a URL"
+                )
+            response = client.get(following)
+            pages += 1
+            if response.status_code not in allowed_statuses:
+                raise UnclassifiedStatusError(
+                    f"{principal_label(principal)} got status {response.status_code} on page "
+                    f"{pages} of {url}; allowed={sorted(allowed_statuses)}, so the list is incomplete"
+                )
+            ids = ids | frozenset(extract_ids(response))
+
     return ViewIdsOutcome(outcome.allowed, outcome.status, outcome.response, ids)
