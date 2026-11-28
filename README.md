@@ -1,7 +1,8 @@
 # rlsparity
 
-> **Status: early alpha.** The library works and is usable from git, but this is
-> not a 1.0: the API may still change. Nothing is on PyPI.
+> **Status: early alpha (0.1.0).** The library works and is usable from git, but
+> this is not a 1.0: the API may still change. Nothing is on PyPI. See
+> [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 Many Django apps use PostgreSQL row-level security (RLS) as a second layer behind
 their own permission checks. That works until the two layers disagree: a view

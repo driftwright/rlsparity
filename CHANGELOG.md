@@ -1,0 +1,43 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-11-28
+
+First usable release. This is an early alpha: install it from git, not PyPI, and
+expect the API to change before 1.0.
+
+### Added
+
+- A pytest plugin that compares a Django view with PostgreSQL RLS. The view runs
+  with RLS bypassed, the policy runs with RLS enforced. A view that returns a row
+  the policy hides is a **GAP** and fails the test; a view stricter than the
+  policy is reported as **STRICTER** but does not fail.
+- `ensure_roles`, `Principal` and `Case`, plus the `rlsparity` fixture with
+  `check` for a single case and `check_all` for several.
+- A session-setting `context` callable, applied after switching roles, so policies
+  can key on the current principal instead of the database user.
+- `PolicyUsesDatabaseUser`: a precondition error when a policy uses `current_user`
+  or `session_user`. This inspects the policy expression only, not functions the
+  policy calls.
+- View probes for GET, POST, PUT, PATCH and DELETE, selected with `Case.method`
+  and an optional `Case.data`. Non-GET requests are rolled back.
+- A demo notes app under `tests/demo/` with a deliberately leaky view and
+  end-to-end parity tests.
+
+### Changed
+
+- Policy comparison is still SELECT visibility of the named row, not `WITH CHECK`
+  or insert, update and delete policies. Write-policy coverage is not claimed.
+- Precondition checks run before each comparison, and the end-of-run summary now
+  includes errored cases alongside GAP and STRICTER findings.
+- CI runs `ruff check` and `ruff format --check` with a pinned ruff.
+
+### Fixed
+
+- The plugin registers once when it is already installed.
+- The test client is logged out after every case, including failures, so no case
+  inherits the previous principal's session.
