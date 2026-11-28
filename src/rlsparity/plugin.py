@@ -7,6 +7,7 @@ from django.conf import settings
 from django.db import connection, transaction
 
 from rlsparity.compare import GAP, OK, STRICTER, compare
+from rlsparity.labels import principal_label
 from rlsparity.preconditions import check_preconditions
 from rlsparity.probes import (
     DEFAULT_ALLOWED_STATUSES,
@@ -25,14 +26,8 @@ def _principal(principal):
     return principal
 
 
-def _label(principal):
-    return principal.label or (
-        "anonymous" if principal.user is None else f"user pk {principal.user.pk}"
-    )
-
-
 def _error_message(case, error):
-    label = _label(_principal(case.principal))
+    label = principal_label(_principal(case.principal))
     return f"ERROR  GET {case.url}  as {label}\n       {type(error).__name__}: {error}"
 
 
@@ -76,7 +71,7 @@ class ParityChecker:
         principal = _principal(case.principal)
         meta = getattr(case.model, "_meta", None)
         model = getattr(meta, "label", None) or getattr(case.model, "__name__", str(case.model))
-        who = _label(principal)
+        who = principal_label(principal)
 
         conn, user = self.connection, principal.user
         allowed = config.get("allowed_statuses", DEFAULT_ALLOWED_STATUSES)
