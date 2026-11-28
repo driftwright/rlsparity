@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -11,11 +12,14 @@ from rlsparity import (
     BYPASS_ROLE,
     ENFORCED_ROLE,
     Case,
+    Grant,
     ListCase,
+    MissingGrants,
     NegativeControlFailed,
     Principal,
     RoleMissingWriteGrant,
     WriteCase,
+    build_report,
     ensure_roles,
 )
 from rlsparity.compare import compare, compare_ids
@@ -23,8 +27,13 @@ from rlsparity.labels import principal_label
 from rlsparity.plugin import (
     ERRORS,
     FINDINGS,
+    MISSING_GRANTS,
+    RECORDS,
     ParityChecker,
     ParityFailure,
+    _error_message,
+    pytest_sessionfinish,
+    pytest_sessionstart,
     pytest_terminal_summary,
 )
 
@@ -153,11 +162,11 @@ urlpatterns = [
 
 @pytest.fixture(autouse=True)
 def clear_summary_state():
-    FINDINGS.clear()
-    ERRORS.clear()
+    for results in (FINDINGS, ERRORS, RECORDS, MISSING_GRANTS):
+        results.clear()
     yield
-    FINDINGS.clear()
-    ERRORS.clear()
+    for results in (FINDINGS, ERRORS, RECORDS, MISSING_GRANTS):
+        results.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -1053,3 +1062,177 @@ def test_summary_prints_when_only_errors_are_recorded():
     assert reporter.lines[0] == "rlsparity"
     assert reporter.lines[1] == "1 cases checked: 0 gap, 0 stricter, 0 ok, 1 errored"
     assert any("RuntimeError: boom" in line for line in reporter.lines[2:])
+
+
+def test_error_message_matches_the_report_module():
+    from rlsparity.report import error_case_message
+
+    case = summary_case()
+    error = RuntimeError("boom")
+
+    assert _error_message(case, error) == error_case_message(case, error)
+    assert _error_message(case, error) == (
+        "ERROR  GET /error/  as alice\n       RuntimeError: boom"
+    )
+
+
+class FakeConfig:
+    def __init__(self, report):
+        self.report = report
+
+    def getoption(self, name):
+        assert name == "--rlsparity-report"
+        return self.report
+
+
+class FakeSession:
+    def __init__(self, report=None):
+        self.config = FakeConfig(report)
+
+
+REPORT_GAP_MESSAGE = (
+    "GAP  GET /gap/  as bob\n"
+    "     view returned 200 with RLS bypassed; policy hides m.Note.1 from bob under RLS"
+)
+
+
+def test_sessionfinish_writes_the_report_even_when_tests_failed(tmp_path):
+    finding = compare(
+        True, False, url="/gap/", principal="bob", method="GET",
+        view_status=200, model="m.Note", pk=1,
+    )  # fmt: skip
+    FINDINGS.append(finding)
+    RECORDS.append(finding)
+    path = tmp_path / "out" / "report.json"
+
+    pytest_sessionfinish(FakeSession(str(path)), 1)
+
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "version": 1,
+        "summary": {"cases": 1, "gap": 1, "stricter": 0, "ok": 0, "errored": 0},
+        "cases": [
+            {
+                "kind": "detail",
+                "verdict": "GAP",
+                "method": "GET",
+                "url": "/gap/",
+                "principal": "bob",
+                "model": "m.Note",
+                "view_status": 200,
+                "message": REPORT_GAP_MESSAGE,
+                "pk": 1,
+                "view_allowed": True,
+                "row_visible": False,
+            }
+        ],
+        "mismatches": [{"index": 0, "verdict": "GAP", "message": REPORT_GAP_MESSAGE}],
+        "missing_grants": [],
+    }
+
+
+def test_sessionfinish_writes_nothing_without_the_option(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    pytest_sessionfinish(FakeSession(None), 0)
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_sessionfinish_writes_a_zero_case_report(tmp_path):
+    path = tmp_path / "empty.json"
+
+    pytest_sessionfinish(FakeSession(str(path)), 0)
+
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "version": 1,
+        "summary": {"cases": 0, "gap": 0, "stricter": 0, "ok": 0, "errored": 0},
+        "cases": [],
+        "mismatches": [],
+        "missing_grants": [],
+    }
+
+
+def test_sessionstart_clears_the_report_state():
+    FINDINGS.append(compare(True, True, url="/ok/"))
+    ERRORS.append((summary_case(), RuntimeError("boom")))
+    RECORDS.append(compare(True, True, url="/ok/"))
+    MISSING_GRANTS.append(Grant("rlsparity_enforced", "SELECT", "table", TABLE))
+
+    pytest_sessionstart(None)
+
+    assert FINDINGS == []
+    assert ERRORS == []
+    assert RECORDS == []
+    assert MISSING_GRANTS == []
+
+
+def test_check_all_records_cases_in_checked_order(setup):
+    cases = [
+        case(Principal(setup.bob, label="bob"), "/allow/1/", 1),
+        case(Principal(setup.alice, label="alice"), "/record/999/", 999),
+        case(Principal(setup.alice, label="alice"), "/allow/1/", 1),
+    ]
+    with pytest.raises(ParityFailure):
+        setup.make(context=set_user_id).check_all(cases)
+
+    report = build_report(RECORDS, MISSING_GRANTS)
+
+    assert [entry["verdict"] for entry in report["cases"]] == ["GAP", "ERROR", "OK"]
+    assert report["summary"]["cases"] == len(FINDINGS) + len(ERRORS)
+
+
+def test_missing_grants_calls_are_collected_for_the_report(setup):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL("REVOKE SELECT ON {} FROM {}, {}").format(
+                sql.Identifier(TABLE),
+                sql.Identifier(ENFORCED_ROLE),
+                sql.Identifier(BYPASS_ROLE),
+            )
+        )
+
+    checker = setup.make(context=set_user_id)
+    checker.missing_grants([case(Principal(setup.alice, label="alice"), "/allow/1/", 1)])
+
+    report = build_report(RECORDS, MISSING_GRANTS)
+
+    assert report["missing_grants"] == [
+        {
+            "role": ENFORCED_ROLE,
+            "privilege": "SELECT",
+            "kind": "table",
+            "name": TABLE,
+            "sql": f'GRANT SELECT ON "{TABLE}" TO "{ENFORCED_ROLE}"',
+        },
+        {
+            "role": BYPASS_ROLE,
+            "privilege": "SELECT",
+            "kind": "table",
+            "name": TABLE,
+            "sql": f'GRANT SELECT ON "{TABLE}" TO "{BYPASS_ROLE}"',
+        },
+    ]
+
+
+def test_missing_grants_errors_are_collected_for_the_report(setup):
+    grant = Grant("rlsparity_enforced", "SELECT", "table", TABLE)
+
+    def missing(cursor, user):
+        raise MissingGrants([grant])
+
+    with pytest.raises(ParityFailure):
+        setup.make(context=missing).check_all(
+            [case(Principal(setup.alice, label="alice"), "/allow/1/", 1)]
+        )
+
+    report = build_report(RECORDS, MISSING_GRANTS)
+
+    assert report["missing_grants"] == [
+        {
+            "role": "rlsparity_enforced",
+            "privilege": "SELECT",
+            "kind": "table",
+            "name": TABLE,
+            "sql": f'GRANT SELECT ON "{TABLE}" TO "rlsparity_enforced"',
+        }
+    ]

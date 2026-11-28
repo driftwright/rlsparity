@@ -26,11 +26,13 @@ from rlsparity.preconditions import (
     check_write_privilege,
 )
 from rlsparity.probes import probe_view, probe_view_ids, row_visible, visible_ids, write_allowed
+from rlsparity.report import SCHEMA_VERSION, build_report, write_report
 from rlsparity.roles import BYPASS_ROLE, ENFORCED_ROLE, as_role, ensure_roles
 
 __all__ = [
     "BYPASS_ROLE",
     "ENFORCED_ROLE",
+    "SCHEMA_VERSION",
     "Case",
     "Finding",
     "Grant",
@@ -49,6 +51,7 @@ __all__ = [
     "WriteCase",
     "WriteFinding",
     "as_role",
+    "build_report",
     "check_grants",
     "check_preconditions",
     "check_write_privilege",
@@ -62,6 +65,7 @@ __all__ = [
     "row_visible",
     "visible_ids",
     "write_allowed",
+    "write_report",
 ]
 
 
