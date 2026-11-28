@@ -136,8 +136,7 @@ def pytest_terminal_summary(terminalreporter):
     total = len(FINDINGS) + len(ERRORS)
     terminalreporter.write_sep("=", "rlsparity")
     terminalreporter.write_line(
-        f"{total} cases checked: {gaps} gap, {stricter} stricter, {ok} ok, "
-        f"{len(ERRORS)} errored"
+        f"{total} cases checked: {gaps} gap, {stricter} stricter, {ok} ok, {len(ERRORS)} errored"
     )
     for finding in FINDINGS:
         if finding.verdict == STRICTER:

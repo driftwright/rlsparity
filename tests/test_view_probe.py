@@ -130,11 +130,20 @@ def test_unclassified_status_uses_the_label_fallback(client, principals):
 @pytest.mark.django_db
 def test_status_sets_are_configurable(client, principals):
     allowed = probe_view(
-        client, connection, principals.alice, "/status/403/", context=set_user_id,
-        allowed_statuses=frozenset({403}), denied_statuses=frozenset({404}),
+        client,
+        connection,
+        principals.alice,
+        "/status/403/",
+        context=set_user_id,
+        allowed_statuses=frozenset({403}),
+        denied_statuses=frozenset({404}),
     )
     denied = probe_view(
-        client, connection, principals.alice, "/status/418/", context=set_user_id,
+        client,
+        connection,
+        principals.alice,
+        "/status/418/",
+        context=set_user_id,
         denied_statuses=frozenset({418}),
     )
     assert (allowed.allowed, denied.allowed) == (True, False)
@@ -144,15 +153,23 @@ def test_status_sets_are_configurable(client, principals):
 def test_overlapping_status_sets_are_rejected(client, principals):
     with pytest.raises(ValueError):
         probe_view(
-            client, connection, principals.alice, "/object/1/",
-            allowed_statuses=frozenset({200}), denied_statuses=frozenset({200}),
+            client,
+            connection,
+            principals.alice,
+            "/object/1/",
+            allowed_statuses=frozenset({200}),
+            denied_statuses=frozenset({200}),
         )
 
 
 @pytest.mark.django_db
 def test_list_probe_extracts_ids(client, principals):
     outcome = probe_view_ids(
-        client, connection, principals.alice, "/list/", context=set_user_id,
+        client,
+        connection,
+        principals.alice,
+        "/list/",
+        context=set_user_id,
         extract_ids=lambda response: response.json()["ids"],
     )
     assert (outcome.allowed, outcome.ids) == (True, frozenset({10, 20, 30}))
@@ -162,7 +179,11 @@ def test_list_probe_extracts_ids(client, principals):
 def test_list_probe_denied_returns_empty_ids(client, principals):
     calls = []
     outcome = probe_view_ids(
-        client, connection, principals.alice, "/list/denied/", context=set_user_id,
+        client,
+        connection,
+        principals.alice,
+        "/list/denied/",
+        context=set_user_id,
         extract_ids=calls.append,
     )
     assert (outcome.allowed, outcome.ids, calls) == (False, frozenset(), [])
