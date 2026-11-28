@@ -62,9 +62,9 @@ def demo(settings, db):
     bob = User.objects.create_user("bob")
     with connection.cursor() as cursor:
         cursor.execute(
-            sql.SQL(
-                "INSERT INTO {} (owner_id, title) VALUES (%s, %s) RETURNING id"
-            ).format(sql.Identifier(TABLE)),
+            sql.SQL("INSERT INTO {} (owner_id, title) VALUES (%s, %s) RETURNING id").format(
+                sql.Identifier(TABLE)
+            ),
             [alice.pk, "Alice's note"],
         )
         note_pk = cursor.fetchone()[0]
