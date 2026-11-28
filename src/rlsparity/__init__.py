@@ -11,7 +11,7 @@ from rlsparity.compare import (
     compare_ids,
     compare_write,
 )
-from rlsparity.grants import Grant
+from rlsparity.grants import Grant, check_grants, missing_grants
 from rlsparity.plugin import ParityFailure
 from rlsparity.preconditions import (
     MissingGrants,
@@ -49,12 +49,14 @@ __all__ = [
     "WriteCase",
     "WriteFinding",
     "as_role",
+    "check_grants",
     "check_preconditions",
     "check_write_privilege",
     "compare",
     "compare_ids",
     "compare_write",
     "ensure_roles",
+    "missing_grants",
     "probe_view",
     "probe_view_ids",
     "row_visible",

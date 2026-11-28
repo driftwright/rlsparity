@@ -1,9 +1,20 @@
 """End-to-end parity checks for a deliberately leaky and a correct note view."""
 
 import pytest
+from django.db import connection
+from psycopg import sql
 from tests.demo.models import Note
 
-from rlsparity import Case, ListCase, ParityFailure, Principal, WriteCase
+from rlsparity import (
+    BYPASS_ROLE,
+    ENFORCED_ROLE,
+    Case,
+    ListCase,
+    ParityFailure,
+    Principal,
+    RoleMissingWriteGrant,
+    WriteCase,
+)
 
 
 def test_leaky_view_is_reported_as_a_gap(demo, checked):
@@ -280,3 +291,46 @@ def test_correct_create_matches_the_policy(demo, checked):
     assert finding.verdict == "OK"
     assert finding.view_status == 201
     assert finding.policy_allowed is True
+
+
+def test_reported_grants_make_a_write_check_pass(demo, checked):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL("REVOKE INSERT ON {} FROM {}, {}").format(
+                sql.Identifier("rlsparity_demo_note"),
+                sql.Identifier(ENFORCED_ROLE),
+                sql.Identifier(BYPASS_ROLE),
+            )
+        )
+        cursor.execute(
+            sql.SQL("REVOKE USAGE ON SEQUENCE {} FROM {}, {}").format(
+                sql.Identifier("rlsparity_demo_note_id_seq"),
+                sql.Identifier(ENFORCED_ROLE),
+                sql.Identifier(BYPASS_ROLE),
+            )
+        )
+
+    checked_case = WriteCase(
+        principal=Principal(demo.bob, label="bob"),
+        url="/notes/create/correct/",
+        model=Note,
+        values={"owner_id": demo.bob.pk, "title": "new"},
+        method="POST",
+    )
+    with pytest.raises(RoleMissingWriteGrant):
+        checked.check(checked_case)
+
+    grants = checked.missing_grants([checked_case])
+    assert [grant.sql for grant in grants] == [
+        f'GRANT INSERT ON "rlsparity_demo_note" TO "{ENFORCED_ROLE}"',
+        f'GRANT INSERT ON "rlsparity_demo_note" TO "{BYPASS_ROLE}"',
+        f'GRANT USAGE ON SEQUENCE "public"."rlsparity_demo_note_id_seq" TO "{ENFORCED_ROLE}"',
+        f'GRANT USAGE ON SEQUENCE "public"."rlsparity_demo_note_id_seq" TO "{BYPASS_ROLE}"',
+    ]
+    with connection.cursor() as cursor:
+        for grant in grants:
+            cursor.execute(grant.sql)
+
+    finding = checked.check(checked_case)
+    assert finding.verdict == "OK"
+    assert checked.missing_grants([checked_case]) == []

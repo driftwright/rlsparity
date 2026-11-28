@@ -924,6 +924,35 @@ def test_write_case_logs_the_client_out(setup):
     assert "_auth_user_id" not in checker.client.session
 
 
+def test_reported_grants_make_check_pass(setup):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL("REVOKE SELECT ON {} FROM {}, {}").format(
+                sql.Identifier(TABLE),
+                sql.Identifier(ENFORCED_ROLE),
+                sql.Identifier(BYPASS_ROLE),
+            )
+        )
+
+    checker = setup.make(context=set_user_id)
+    checked_case = case(Principal(setup.alice, label="alice"), "/allow/1/", 1)
+    with pytest.raises(NegativeControlFailed):
+        checker.check(checked_case)
+
+    grants = checker.missing_grants([checked_case])
+    assert [grant.sql for grant in grants] == [
+        f'GRANT SELECT ON "{TABLE}" TO "{ENFORCED_ROLE}"',
+        f'GRANT SELECT ON "{TABLE}" TO "{BYPASS_ROLE}"',
+    ]
+    with connection.cursor() as cursor:
+        for grant in grants:
+            cursor.execute(grant.sql)
+
+    finding = checker.check(checked_case)
+    assert finding.verdict == "OK"
+    assert checker.missing_grants([checked_case]) == []
+
+
 def test_principal_label_uses_a_provided_label():
     assert principal_label(Principal(SimpleNamespace(pk=1), label="alice")) == "alice"
 

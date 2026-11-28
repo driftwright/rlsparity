@@ -2,10 +2,18 @@
 
 from dataclasses import dataclass
 
+from django.contrib.auth import get_user_model
 from psycopg import sql
+
+from rlsparity.preconditions import MissingGrants
+from rlsparity.roles import BYPASS_ROLE, ENFORCED_ROLE, ensure_roles
 
 _KIND_KEYWORDS = {"schema": "SCHEMA", "sequence": "SEQUENCE"}
 _KINDS = {"schema", "table", "sequence"}
+_KIND_ORDER = {"schema": 0, "table": 1, "sequence": 2}
+_ROLE_ORDER = {ENFORCED_ROLE: 0, BYPASS_ROLE: 1}
+_OPERATIONS = {"POST": "insert", "PUT": "update", "PATCH": "update", "DELETE": "delete"}
+_WRITE_PRIVILEGES = {"insert": "INSERT", "update": "UPDATE", "delete": "DELETE"}
 
 
 def _grant_sql(role, privilege, kind, name):
@@ -43,3 +51,114 @@ class Grant:
     def sql(self):
         """Return the GRANT statement with quoted identifiers."""
         return _grant_sql(self.role, self.privilege, self.kind, self.name)
+
+
+def missing_grants(connection, cases, extra_tables=()):
+    """Return the grants the parity roles still need, one per statement.
+
+    ``connection`` is the superuser connection ``ensure_roles`` needs, inside an
+    open transaction. ``cases`` is a mix of ``Case``, ``ListCase`` and
+    ``WriteCase``. ``extra_tables`` names more tables the bypass role must read.
+    Nothing is executed. Results are deduplicated and ordered.
+    """
+    ensure_roles(connection)
+    required = _required_grants(connection, list(cases), extra_tables)
+    missing = [grant for grant in required if not _grant_present(connection, grant)]
+    return sorted(missing, key=_grant_order)
+
+
+def check_grants(connection, cases, extra_tables=()):
+    """Raise ``MissingGrants`` with every missing statement, one per line."""
+    grants = missing_grants(connection, cases, extra_tables=extra_tables)
+    if grants:
+        raise MissingGrants(grants)
+
+
+def _required_grants(connection, cases, extra_tables):
+    required = set()
+
+    def add(privilege, kind, name, only=None):
+        for role in (only,) if only else (ENFORCED_ROLE, BYPASS_ROLE):
+            required.add(Grant(role, privilege, kind, name))
+
+    def add_schema(table, only=None):
+        add("USAGE", "schema", _table_schema(connection, table), only=only)
+
+    needs_user = False
+    for case in cases:
+        needs_user = needs_user or not _is_anonymous(case.principal)
+        table = case.model._meta.db_table
+        add_schema(table)
+        privileges = ["SELECT"]
+        if hasattr(case, "operation"):
+            operation = _operation(case)
+            privileges.append(_WRITE_PRIVILEGES[operation])
+            if operation == "insert":
+                sequence = _serial_sequence(connection, table, case.model._meta.pk.column)
+                if sequence is not None:
+                    add("USAGE", "sequence", sequence)
+        for privilege in privileges:
+            add(privilege, "table", table)
+
+    if needs_user:
+        table = get_user_model()._meta.db_table
+        add_schema(table, only=BYPASS_ROLE)
+        add("SELECT", "table", table, only=BYPASS_ROLE)
+    for table in extra_tables:
+        add_schema(table, only=BYPASS_ROLE)
+        add("SELECT", "table", table, only=BYPASS_ROLE)
+    return required
+
+
+def _grant_present(connection, grant):
+    if grant.kind == "schema":
+        query, params = "has_schema_privilege(%s, %s, 'USAGE')", [grant.role, grant.name]
+    elif grant.kind == "sequence":
+        query, params = "has_sequence_privilege(%s, %s, 'USAGE')", [grant.role, grant.name]
+    else:
+        query = "has_table_privilege(%s, %s, %s)"
+        params = [grant.role, grant.name, grant.privilege]
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT " + query, params)
+        return cursor.fetchone()[0] is True
+
+
+def _grant_order(grant):
+    return (_KIND_ORDER[grant.kind], grant.name, _ROLE_ORDER[grant.role], grant.privilege)
+
+
+def _table_schema(connection, table):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT n.nspname FROM pg_class c "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE c.oid = to_regclass(%s)",
+            [table],
+        )
+        row = cursor.fetchone()
+    if row is not None:
+        return row[0]
+    return table.split(".")[0] if "." in table else "public"
+
+
+def _serial_sequence(connection, table, pk_column):
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_get_serial_sequence(%s, %s)", [table, pk_column])
+        return cursor.fetchone()[0]
+
+
+def _is_anonymous(principal):
+    user = getattr(principal, "user", None)
+    return user is None or getattr(user, "is_anonymous", False) is True
+
+
+def _method(case):
+    method = getattr(case, "method", "GET") or "GET"
+    return method.upper() if isinstance(method, str) else "GET"
+
+
+def _operation(case):
+    operation = getattr(case, "operation", None) or _OPERATIONS.get(_method(case))
+    if operation not in _WRITE_PRIVILEGES:
+        raise ValueError(f"unsupported write operation {operation!r} for method {_method(case)!r}")
+    return operation
