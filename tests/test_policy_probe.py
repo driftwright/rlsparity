@@ -69,17 +69,15 @@ def test_probe_names_are_reexported():
 def test_row_visible_when_policy_allows(notes):
     principal = Principal(SimpleNamespace(pk=10), label="owner")
 
-    assert row_visible(
-        notes, 1, principal, connection=connection, context=set_user_context
-    ) is True
+    assert row_visible(notes, 1, principal, connection=connection, context=set_user_context) is True
 
 
 def test_row_visible_false_when_policy_hides(notes):
     principal = Principal(SimpleNamespace(pk=10), label="owner")
 
-    assert row_visible(
-        notes, 2, principal, connection=connection, context=set_user_context
-    ) is False
+    assert (
+        row_visible(notes, 2, principal, connection=connection, context=set_user_context) is False
+    )
 
 
 def test_visible_ids_returns_only_allowed_ids(notes):
@@ -94,9 +92,7 @@ def test_context_controls_visibility(notes):
     principal = Principal(SimpleNamespace(pk=10), label="owner")
 
     assert row_visible(notes, 1, principal, connection=connection) is False
-    assert row_visible(
-        notes, 1, principal, connection=connection, context=set_user_context
-    ) is True
+    assert row_visible(notes, 1, principal, connection=connection, context=set_user_context) is True
 
 
 def test_probe_restores_session_user(notes):

@@ -27,8 +27,14 @@ class ViewIdsOutcome(ViewOutcome):
 
 
 def probe_view(
-    client, connection, principal, url, *, context=None,
-    allowed_statuses=DEFAULT_ALLOWED_STATUSES, denied_statuses=DEFAULT_DENIED_STATUSES,
+    client,
+    connection,
+    principal,
+    url,
+    *,
+    context=None,
+    allowed_statuses=DEFAULT_ALLOWED_STATUSES,
+    denied_statuses=DEFAULT_DENIED_STATUSES,
 ):
     """Request ``url`` as ``principal`` under the bypass role and classify it.
 
@@ -59,8 +65,15 @@ def probe_view(
 
 
 def probe_view_ids(
-    client, connection, principal, url, *, extract_ids, context=None,
-    allowed_statuses=DEFAULT_ALLOWED_STATUSES, denied_statuses=DEFAULT_DENIED_STATUSES,
+    client,
+    connection,
+    principal,
+    url,
+    *,
+    extract_ids,
+    context=None,
+    allowed_statuses=DEFAULT_ALLOWED_STATUSES,
+    denied_statuses=DEFAULT_DENIED_STATUSES,
 ):
     """Like :func:`probe_view`, also extracting ids from an allowed response.
 
@@ -68,8 +81,13 @@ def probe_view_ids(
     denied response yields an empty ``ids``.
     """
     outcome = probe_view(
-        client, connection, principal, url, context=context,
-        allowed_statuses=allowed_statuses, denied_statuses=denied_statuses,
+        client,
+        connection,
+        principal,
+        url,
+        context=context,
+        allowed_statuses=allowed_statuses,
+        denied_statuses=denied_statuses,
     )
     ids = frozenset(extract_ids(outcome.response)) if outcome.allowed else frozenset()
     return ViewIdsOutcome(outcome.allowed, outcome.status, outcome.response, ids)
