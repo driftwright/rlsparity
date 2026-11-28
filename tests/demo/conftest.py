@@ -97,3 +97,28 @@ def demo(settings, db):
 def checked(demo, rlsparity):
     """Build rlsparity after the demo fixture has installed settings.RLSPARITY."""
     return rlsparity
+
+
+@pytest.fixture
+def drf_demo(settings, demo):
+    """Give the demo a DRF URLconf, a fourth visible row and DRF test settings."""
+    settings.ROOT_URLCONF = "tests.demo.drf_views"
+    settings.INSTALLED_APPS = [*settings.INSTALLED_APPS, "rest_framework"]
+    settings.REST_FRAMEWORK = {"TEST_REQUEST_DEFAULT_FORMAT": "json"}
+    # Leave the status defaults to the API checker; only the context is shared.
+    settings.RLSPARITY = {"context": set_user_context}
+
+    with connection.cursor() as cursor:
+        insert = sql.SQL("INSERT INTO {} (owner_id, title) VALUES (%s, %s) RETURNING id").format(
+            sql.Identifier(TABLE)
+        )
+        cursor.execute(insert, [demo.alice.pk, "Alice's third note"])
+        third_pk = cursor.fetchone()[0]
+
+    return SimpleNamespace(**vars(demo), third_pk=third_pk)
+
+
+@pytest.fixture
+def drf_checked(drf_demo, rlsparity_api):
+    """Build the API checker after drf_demo has installed its settings."""
+    return rlsparity_api
