@@ -9,7 +9,7 @@ from django.db import connection, transaction
 from rlsparity.compare import GAP, OK, STRICTER, compare, compare_ids, compare_write
 from rlsparity.grants import missing_grants
 from rlsparity.labels import principal_label
-from rlsparity.preconditions import check_preconditions, check_write_privilege
+from rlsparity.preconditions import MissingGrants, check_preconditions, check_write_privilege
 from rlsparity.probes import (
     DEFAULT_ALLOWED_STATUSES,
     DEFAULT_DENIED_STATUSES,
@@ -19,10 +19,12 @@ from rlsparity.probes import (
     visible_ids,
     write_allowed,
 )
-from rlsparity.report import error_case_message
+from rlsparity.report import build_report, error_case_message, write_report
 
 FINDINGS = []
 ERRORS = []
+RECORDS = []
+MISSING_GRANTS = []
 OPERATIONS = {"POST": "insert", "PUT": "update", "PATCH": "update", "DELETE": "delete"}
 
 
@@ -112,7 +114,9 @@ class ParityChecker:
 
         Uses the checker's connection and executes nothing.
         """
-        return missing_grants(self.connection, cases, extra_tables=extra_tables)
+        grants = missing_grants(self.connection, cases, extra_tables=extra_tables)
+        MISSING_GRANTS.extend(grants)
+        return grants
 
     def check(self, case):
         """Check one case, return its finding, and raise ParityFailure on a GAP.
@@ -159,6 +163,7 @@ class ParityChecker:
                     view_status=outcome.status, model=model, pk=case.pk,
                 )  # fmt: skip
                 FINDINGS.append(finding)
+                RECORDS.append(finding)
         finally:
             self.client.logout()
 
@@ -199,6 +204,7 @@ class ParityChecker:
                     model=model, pk=case.pk,
                 )  # fmt: skip
                 FINDINGS.append(finding)
+                RECORDS.append(finding)
         finally:
             self.client.logout()
 
@@ -233,6 +239,7 @@ class ParityChecker:
                     principal=who, method=method, view_status=outcome.status, model=model,
                 )  # fmt: skip
                 FINDINGS.append(finding)
+                RECORDS.append(finding)
         finally:
             self.client.logout()
 
@@ -256,15 +263,37 @@ class ParityChecker:
             except Exception as error:  # noqa: BLE001 - any failure is reported, then the run continues
                 errors.append((case, error))
                 ERRORS.append((case, error))
+                RECORDS.append((case, error))
+                if isinstance(error, MissingGrants):
+                    MISSING_GRANTS.extend(error.grants)
 
         if errors or any(finding.is_failure for finding in findings):
             raise ParityFailure(*(f for f in findings if f.is_failure), errors=errors)
         return findings
 
 
+def pytest_addoption(parser):
+    parser.addoption(
+        "--rlsparity-report",
+        action="store",
+        default=None,
+        metavar="PATH",
+        help="write a JSON report of the RLS parity run to PATH",
+    )
+
+
 def pytest_sessionstart(session):
     FINDINGS.clear()
     ERRORS.clear()
+    RECORDS.clear()
+    MISSING_GRANTS.clear()
+
+
+def pytest_sessionfinish(session, exitstatus):
+    path = session.config.getoption("--rlsparity-report")
+    if not path:
+        return
+    write_report(path, build_report(RECORDS, MISSING_GRANTS))
 
 
 def pytest_terminal_summary(terminalreporter):
