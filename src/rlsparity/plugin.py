@@ -6,9 +6,9 @@ import pytest
 from django.conf import settings
 from django.db import connection, transaction
 
-from rlsparity.compare import GAP, OK, STRICTER, compare, compare_ids
+from rlsparity.compare import GAP, OK, STRICTER, compare, compare_ids, compare_write
 from rlsparity.labels import principal_label
-from rlsparity.preconditions import check_preconditions
+from rlsparity.preconditions import check_preconditions, check_write_privilege
 from rlsparity.probes import (
     DEFAULT_ALLOWED_STATUSES,
     DEFAULT_DENIED_STATUSES,
@@ -16,10 +16,12 @@ from rlsparity.probes import (
     probe_view_ids,
     row_visible,
     visible_ids,
+    write_allowed,
 )
 
 FINDINGS = []
 ERRORS = []
+OPERATIONS = {"POST": "insert", "PUT": "update", "PATCH": "update", "DELETE": "delete"}
 
 
 def _principal(principal):
@@ -32,6 +34,14 @@ def _principal(principal):
 def _method(case):
     method = getattr(case, "method", "GET") or "GET"
     return method.upper() if isinstance(method, str) else "GET"
+
+
+def _operation(case):
+    """Resolve the write operation, defaulting from the request method."""
+    operation = getattr(case, "operation", None) or OPERATIONS.get(_method(case))
+    if operation not in ("insert", "update", "delete"):
+        raise ValueError(f"unsupported write operation {operation!r} for method {_method(case)!r}")
+    return operation
 
 
 def _error_message(case, error):
@@ -98,15 +108,18 @@ class ParityChecker:
     def check(self, case):
         """Check one case, return its finding, and raise ParityFailure on a GAP.
 
-        Accepts a ``Case`` or a ``ListCase``. The client is logged out after
-        every case, including failures, so no case inherits the previous
-        principal's session. An anonymous-user principal behaves like
+        Accepts a ``Case``, ``ListCase`` or ``WriteCase``. The client is logged
+        out after every case, including failures, so no case inherits the
+        previous principal's session. An anonymous-user principal behaves like
         ``Principal(None)`` while keeping its label.
 
         The bypass role (``rlsparity_bypass``) needs SELECT on every table the
         requested view touches, and the enforced role needs SELECT on the
-        checked table. Preconditions only verify the checked table.
+        checked table. Write cases also need the matching write grant on both
+        roles. Preconditions only verify the checked table.
         """
+        if hasattr(case, "operation"):
+            return self._check_write(case)
         if hasattr(case, "ids"):
             return self._check_list(case)
 
@@ -135,6 +148,46 @@ class ParityChecker:
                 finding = compare(
                     outcome.allowed, visible, url=case.url, principal=who, method=method,
                     view_status=outcome.status, model=model, pk=case.pk,
+                )  # fmt: skip
+                FINDINGS.append(finding)
+        finally:
+            self.client.logout()
+
+        if finding.is_failure:
+            raise ParityFailure(finding)
+        return finding
+
+    def _check_write(self, case):
+        """Check one write case: compare the view write with the policy write."""
+        config = self.config
+        context = config.get("context")
+        principal = _principal(case.principal)
+        meta = getattr(case.model, "_meta", None)
+        model = getattr(meta, "label", None) or getattr(case.model, "__name__", str(case.model))
+        who = principal_label(principal)
+        operation = _operation(case)
+
+        conn, user = self.connection, principal.user
+        allowed = config.get("allowed_statuses", DEFAULT_ALLOWED_STATUSES)
+        denied = config.get("denied_statuses", DEFAULT_DENIED_STATUSES)
+        method = _method(case)
+        try:
+            with transaction.atomic(using=conn.alias):
+                check_preconditions(conn, case.model, case.pk, context=context, user=user)
+                check_write_privilege(conn, case.model, operation)
+                permitted = write_allowed(
+                    case.model, operation, case.pk, case.values, principal,
+                    connection=conn, context=context,
+                )  # fmt: skip
+                outcome = probe_view(
+                    self.client, conn, principal, case.url,
+                    method=method, data=case.data,
+                    context=context, allowed_statuses=allowed, denied_statuses=denied,
+                )  # fmt: skip
+                finding = compare_write(
+                    outcome.allowed, permitted, url=case.url, operation=operation,
+                    principal=who, method=method, view_status=outcome.status,
+                    model=model, pk=case.pk,
                 )  # fmt: skip
                 FINDINGS.append(finding)
         finally:
