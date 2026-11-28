@@ -60,3 +60,5 @@ class Case:
     url: str
     model: Any
     pk: Any
+    method: str = "GET"
+    data: Any = None

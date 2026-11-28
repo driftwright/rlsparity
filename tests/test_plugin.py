@@ -49,10 +49,26 @@ def anon_denied_view(request, pk):
     return HttpResponse(status=403 if request.user.is_anonymous else 200)
 
 
+def insert_view(request, pk):
+    CALLS.append(pk)
+    if request.method != "POST":
+        return HttpResponse(status=405)
+    if request.user.is_anonymous:
+        return HttpResponse(status=403)
+    if "note" not in request.POST:
+        return HttpResponse(status=400)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL("INSERT INTO {} (id, owner_id) VALUES (%s, %s)").format(sql.Identifier(TABLE)),
+            [99, request.user.pk],
+        )
+    return HttpResponse(status=201)
+
+
 urlpatterns = [
     path(f"{name}/<int:pk>/", status_view(status))
     for name, status in [("allow", 200), ("deny", 403), ("record", 200)]
-] + [path("anon/<int:pk>/", anon_denied_view)]
+] + [path("anon/<int:pk>/", anon_denied_view), path("insert/<int:pk>/", insert_view)]
 
 
 @pytest.fixture(autouse=True)
@@ -92,7 +108,9 @@ def setup(db, client):
                 "CREATE POLICY {p} ON {t} FOR SELECT "
                 "USING (current_setting('app.user_id', true) = owner_id::text);"
                 "GRANT USAGE ON SCHEMA public TO {enforced}, {bypass};"
-                "GRANT SELECT ON {t} TO {enforced}, {bypass}"
+                "GRANT SELECT ON {t} TO {enforced}, {bypass};"
+                "GRANT INSERT ON {t} TO {bypass};"
+                "GRANT SELECT ON auth_user TO {bypass}"
             ).format(
                 t=sql.Identifier(TABLE),
                 p=sql.Identifier(POLICY),
@@ -144,6 +162,70 @@ def test_ok_returns_an_ok_finding(setup):
         case(Principal(setup.alice, label="alice"), "/allow/1/", 1)
     )
     assert finding.verdict == "OK"
+    assert finding.method == "GET"
+
+
+def test_post_gap_names_the_method(setup):
+    checker = setup.make(context=set_user_id, allowed_statuses={201})
+    with pytest.raises(ParityFailure) as info:
+        checker.check(
+            Case(
+                principal=Principal(setup.bob, label="bob"),
+                url="/insert/1/",
+                model=NoteModel,
+                pk=1,
+                method="POST",
+                data={"note": "hello"},
+            )
+        )
+
+    finding = info.value.findings[0]
+    assert finding.verdict == "GAP"
+    assert finding.method == "POST"
+    assert "POST /insert/1/" in str(info.value)
+
+
+def test_post_writes_are_rolled_back(setup):
+    checker = setup.make(context=set_user_id, allowed_statuses={201})
+    finding = checker.check(
+        Case(
+            principal=Principal(setup.alice, label="alice"),
+            url="/insert/1/",
+            model=NoteModel,
+            pk=1,
+            method="POST",
+            data={"note": "hello"},
+        )
+    )
+    assert finding.verdict == "OK"
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL("SELECT count(*) FROM {} WHERE id = %s").format(sql.Identifier(TABLE)),
+            [99],
+        )
+        assert cursor.fetchone()[0] == 0
+
+
+def test_post_error_names_the_method(setup):
+    checker = setup.make(context=set_user_id, allowed_statuses={201})
+    with pytest.raises(ParityFailure) as info:
+        checker.check_all(
+            [
+                Case(
+                    principal=Principal(setup.bob, label="bob"),
+                    url="/insert/999/",
+                    model=NoteModel,
+                    pk=999,
+                    method="post",
+                    data={"note": "hello"},
+                )
+            ]
+        )
+
+    message = str(info.value)
+    assert "ERROR  POST /insert/999/  as bob" in message
+    assert "GET /insert/999/" not in message
 
 
 def test_missing_row_fails_before_the_view(setup):

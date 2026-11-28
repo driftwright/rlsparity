@@ -22,7 +22,9 @@ def test_case_dataclass():
     assert case.url == "/photos/12/"
     assert case.model is None
     assert case.pk == 12
-    assert [field.name for field in dataclasses.fields(Case)] == ["principal", "url", "model", "pk"]
+    assert [field.name for field in dataclasses.fields(Case)] == [
+        "principal", "url", "model", "pk", "method", "data",
+    ]  # fmt: skip
 
 
 def test_rlsparity_fixture(rlsparity):
