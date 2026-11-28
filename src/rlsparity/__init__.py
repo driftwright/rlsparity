@@ -3,7 +3,14 @@
 from dataclasses import dataclass
 from typing import Any
 
-from rlsparity.compare import Finding, ListFinding, compare, compare_ids
+from rlsparity.compare import (
+    Finding,
+    ListFinding,
+    WriteFinding,
+    compare,
+    compare_ids,
+    compare_write,
+)
 from rlsparity.plugin import ParityFailure
 from rlsparity.preconditions import (
     NegativeControlFailed,
@@ -32,10 +39,13 @@ __all__ = [
     "RLSNotActive",
     "RoleHasBypassRLS",
     "RoleOwnsTable",
+    "WriteCase",
+    "WriteFinding",
     "as_role",
     "check_preconditions",
     "compare",
     "compare_ids",
+    "compare_write",
     "ensure_roles",
     "probe_view",
     "probe_view_ids",
@@ -77,3 +87,17 @@ class ListCase:
     ids: Any
     method: str = "GET"
     data: Any = None
+
+
+@dataclass
+class WriteCase:
+    """A create, update or delete endpoint checked against the write policy."""
+
+    principal: Principal
+    url: str
+    model: Any
+    pk: Any = None
+    values: Any = None
+    method: str = "POST"
+    data: Any = None
+    operation: str | None = None

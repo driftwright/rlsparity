@@ -18,8 +18,10 @@ __all__ = [
     "STRICTER",
     "Finding",
     "ListFinding",
+    "WriteFinding",
     "compare",
     "compare_ids",
+    "compare_write",
     "verdict",
 ]
 
@@ -237,4 +239,103 @@ def compare_ids(
         principal=principal,
         view_status=view_status,
         model=model,
+    )
+
+
+@dataclass
+class WriteFinding:
+    """The verdict for one write case, plus the reporting context."""
+
+    verdict: str
+    url: str
+    operation: str
+    view_allowed: bool
+    policy_allowed: bool
+    method: str | None = None
+    principal: str | None = None
+    view_status: int | None = None
+    model: str | None = None
+    pk: Any = None
+
+    @property
+    def is_failure(self) -> bool:
+        """Only a GAP is a test failure; STRICTER and OK are not."""
+        return self.verdict == GAP
+
+    def __post_init__(self):
+        expected = verdict(self.view_allowed, self.policy_allowed)
+        if self.verdict != expected:
+            raise ValueError(
+                f"inconsistent verdict {self.verdict!r}: view_allowed="
+                f"{self.view_allowed!r}, policy_allowed={self.policy_allowed!r} "
+                f"imply {expected!r}"
+            )
+
+    @property
+    def message(self) -> str:
+        """A report message; empty for OK."""
+        if self.verdict == OK:
+            return ""
+
+        who = self.principal or "the principal"
+        if self.verdict == GAP:
+            detail = (
+                f"{self._view_outcome()} with RLS bypassed; "
+                f"policy rejects {self._action()} for {who} under RLS"
+            )
+        else:
+            detail = (
+                f"{self._view_outcome()} with RLS bypassed; "
+                f"policy allows {self._action()} for {who} under RLS"
+            )
+
+        indent = " " * (len(self.verdict) + 2)
+        return f"{self.verdict}  {self._case_line()}\n{indent}{detail}"
+
+    def _case_line(self) -> str:
+        if self.method:
+            line = f"{self.method.upper()} {self.url}"
+        else:
+            line = self.url
+        if self.principal:
+            line += f"  as {self.principal}"
+        return line
+
+    def _view_outcome(self) -> str:
+        if self.view_status is not None:
+            return f"view returned {self.view_status}"
+        return "view allowed the request" if self.view_allowed else "view denied the request"
+
+    def _action(self) -> str:
+        if self.pk is None:
+            return f"the {self.operation}"
+        if self.model is not None:
+            return f"the {self.operation} of {self.model}.{self.pk}"
+        return f"the {self.operation} of row {self.pk}"
+
+
+def compare_write(
+    view_allowed: bool,
+    policy_allowed: bool,
+    *,
+    url: str,
+    operation: str,
+    principal: str | None = None,
+    method: str | None = None,
+    view_status: int | None = None,
+    model: str | None = None,
+    pk: Any = None,
+) -> WriteFinding:
+    """Apply the verdict table to a write and attach the case context for reporting."""
+    return WriteFinding(
+        verdict=verdict(view_allowed, policy_allowed),
+        url=url,
+        operation=operation,
+        view_allowed=view_allowed,
+        policy_allowed=policy_allowed,
+        method=method,
+        principal=principal,
+        view_status=view_status,
+        model=model,
+        pk=pk,
     )

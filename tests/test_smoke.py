@@ -3,7 +3,7 @@ import dataclasses
 import pytest
 from django.db import connection
 
-from rlsparity import Case, ListCase, Principal
+from rlsparity import Case, ListCase, Principal, WriteCase
 from rlsparity.plugin import ParityChecker
 
 
@@ -38,6 +38,22 @@ def test_list_case_dataclass():
     assert case.data is None
     assert [field.name for field in dataclasses.fields(ListCase)] == [
         "principal", "url", "model", "ids", "method", "data",
+    ]  # fmt: skip
+
+
+def test_write_case_dataclass():
+    principal = Principal(None, label="anonymous")
+    case = WriteCase(principal=principal, url="/notes/", model=None)
+    assert case.principal is principal
+    assert case.url == "/notes/"
+    assert case.model is None
+    assert case.pk is None
+    assert case.values is None
+    assert case.method == "POST"
+    assert case.data is None
+    assert case.operation is None
+    assert [field.name for field in dataclasses.fields(WriteCase)] == [
+        "principal", "url", "model", "pk", "values", "method", "data", "operation",
     ]  # fmt: skip
 
 
