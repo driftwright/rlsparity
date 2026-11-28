@@ -1,0 +1,118 @@
+"""Precondition checks for RLS parity comparisons."""
+
+from psycopg import sql
+
+from rlsparity.roles import BYPASS_ROLE, ENFORCED_ROLE, as_role
+
+
+class PreconditionError(RuntimeError):
+    """A precondition for an RLS parity check does not hold."""
+
+
+class RoleHasBypassRLS(PreconditionError):
+    """The enforced role has BYPASSRLS, so RLS is not enforced for it."""
+
+
+class RoleOwnsTable(PreconditionError):
+    """The enforced role owns the table, so RLS is not enforced for it."""
+
+
+class RLSNotActive(PreconditionError):
+    """Row-level security is not active for the enforced role on the table."""
+
+
+class NegativeControlFailed(PreconditionError):
+    """The bypass role cannot see the row, so visibility cannot be compared."""
+
+
+def check_preconditions(connection, model, pk, context=None, user=None):
+    """Return None when all preconditions hold; otherwise raise PreconditionError."""
+    table = model._meta.db_table
+    pk_column = model._meta.pk.column
+
+    _check_role_attributes(connection)
+    _check_role_owns_nothing(connection, table)
+
+    with as_role(connection, ENFORCED_ROLE):
+        _check_row_security_active(connection, table)
+
+    with as_role(connection, BYPASS_ROLE, context=context, user=user):
+        _check_row_visible(connection, table, pk_column, pk)
+
+
+def _check_role_attributes(connection):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT rolname, rolbypassrls FROM pg_roles WHERE rolname IN (%s, %s)",
+            [ENFORCED_ROLE, BYPASS_ROLE],
+        )
+        attributes = dict(cursor.fetchall())
+
+    for role in (ENFORCED_ROLE, BYPASS_ROLE):
+        if role not in attributes:
+            raise PreconditionError(
+                f"role {role!r} does not exist; call rlsparity.ensure_roles(connection) "
+                "from a fixture before checking preconditions."
+            )
+
+    if attributes[ENFORCED_ROLE]:
+        raise RoleHasBypassRLS(
+            f"role {ENFORCED_ROLE!r} has BYPASSRLS, so RLS is not enforced for it; run "
+            f"ALTER ROLE {ENFORCED_ROLE} NOBYPASSRLS (or call ensure_roles)."
+        )
+
+
+def _check_role_owns_nothing(connection, table):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_get_userbyid(c.relowner) FROM pg_class c WHERE c.oid = to_regclass(%s)",
+            [table],
+        )
+        row = cursor.fetchone()
+
+    if row is None:
+        raise PreconditionError(f"table {table!r} does not exist; create it before checking.")
+
+    if row[0] == ENFORCED_ROLE:
+        raise RoleOwnsTable(
+            f"role {ENFORCED_ROLE!r} owns table {table!r}, so RLS is not enforced for it; "
+            f"run ALTER TABLE {table} OWNER TO <another role>."
+        )
+
+
+def _check_row_security_active(connection, table):
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT row_security_active(to_regclass(%s))", [table])
+        active = cursor.fetchone()[0]
+
+    if active is not True:
+        raise RLSNotActive(
+            f"row_security_active({table!r}) is {active!r} for role {ENFORCED_ROLE!r}; "
+            f"run ALTER TABLE {table} ENABLE ROW LEVEL SECURITY."
+        )
+
+
+def _check_row_visible(connection, table, pk_column, pk):
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT has_table_privilege(to_regclass(%s), 'SELECT')", [table])
+        has_grant = cursor.fetchone()[0]
+
+    if has_grant is not True:
+        raise NegativeControlFailed(
+            f"role {BYPASS_ROLE!r} lacks SELECT on table {table!r}, so row {pk!r} in "
+            f"{pk_column!r} cannot be checked; run GRANT SELECT ON {table} TO {BYPASS_ROLE}."
+        )
+
+    query = sql.SQL("SELECT 1 FROM {} WHERE {} = %s").format(
+        sql.Identifier(*table.split(".")), sql.Identifier(pk_column)
+    )
+    with connection.cursor() as cursor:
+        cursor.execute(query, [pk])
+        row = cursor.fetchone()
+
+    if row is None:
+        raise NegativeControlFailed(
+            f"row {pk!r} of {pk_column!r} in table {table!r} is not visible to role "
+            f"{BYPASS_ROLE!r}; check that the row exists, the pk is correct and the role "
+            "has SELECT."
+        )

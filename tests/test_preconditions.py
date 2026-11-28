@@ -1,0 +1,116 @@
+from types import SimpleNamespace
+
+import pytest
+from django.contrib.auth import get_user_model
+from django.db import connection
+from psycopg import sql
+
+from rlsparity import (
+    ENFORCED_ROLE,
+    NegativeControlFailed,
+    PreconditionError,
+    RLSNotActive,
+    RoleHasBypassRLS,
+    RoleOwnsTable,
+    check_preconditions,
+    ensure_roles,
+)
+
+
+@pytest.fixture
+def roles(db):
+    ensure_roles(connection)
+
+
+@pytest.fixture
+def notes(roles):
+    with connection.cursor() as cursor:
+        cursor.execute("CREATE TABLE rlsparity_note (id integer PRIMARY KEY, body text)")
+        cursor.execute("ALTER TABLE rlsparity_note ENABLE ROW LEVEL SECURITY")
+        cursor.execute("GRANT SELECT ON rlsparity_note TO rlsparity_bypass")
+        cursor.execute("INSERT INTO rlsparity_note (id, body) VALUES (1, 'hello')")
+
+    return SimpleNamespace(
+        _meta=SimpleNamespace(
+            db_table="rlsparity_note",
+            pk=SimpleNamespace(column="id"),
+        )
+    )
+
+
+def test_happy_path_returns_none_and_forwards_context(notes):
+    user = SimpleNamespace(pk=7)
+    calls = []
+
+    def context(cursor, context_user):
+        calls.append(context_user)
+        cursor.execute("SELECT set_config('app.user_id', %s, true)", [str(context_user.pk)])
+
+    assert check_preconditions(connection, notes, 1, context=context, user=user) is None
+    assert calls == [user]
+
+
+def test_rls_disabled_raises_rls_not_active(notes):
+    with connection.cursor() as cursor:
+        cursor.execute("ALTER TABLE rlsparity_note DISABLE ROW LEVEL SECURITY")
+
+    with pytest.raises(RLSNotActive, match="ENABLE ROW LEVEL SECURITY"):
+        check_preconditions(connection, notes, 1)
+
+
+def test_enforced_role_with_bypassrls_raises(notes):
+    with connection.cursor() as cursor:
+        cursor.execute(sql.SQL("ALTER ROLE {} BYPASSRLS").format(sql.Identifier(ENFORCED_ROLE)))
+
+    with pytest.raises(RoleHasBypassRLS, match=ENFORCED_ROLE):
+        check_preconditions(connection, notes, 1)
+
+
+def test_enforced_role_owning_table_raises(notes):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL("ALTER TABLE rlsparity_note OWNER TO {}").format(sql.Identifier(ENFORCED_ROLE))
+        )
+
+    with pytest.raises(RoleOwnsTable, match="owns"):
+        check_preconditions(connection, notes, 1)
+
+
+def test_missing_row_fails_the_negative_control(notes):
+    with pytest.raises(NegativeControlFailed, match="999"):
+        check_preconditions(connection, notes, 999)
+
+
+def test_missing_grant_fails_the_negative_control(notes):
+    with connection.cursor() as cursor:
+        cursor.execute("REVOKE SELECT ON rlsparity_note FROM rlsparity_bypass")
+
+    with pytest.raises(NegativeControlFailed, match="GRANT SELECT"):
+        check_preconditions(connection, notes, 1)
+
+
+def test_real_django_model_passes(roles):
+    user_model = get_user_model()
+    user = user_model.objects.create(username="rlsparity-preconditions-user")
+
+    with connection.cursor() as cursor:
+        cursor.execute("ALTER TABLE auth_user ENABLE ROW LEVEL SECURITY")
+        cursor.execute("GRANT SELECT ON auth_user TO rlsparity_bypass")
+
+    assert check_preconditions(connection, user_model, user.pk) is None
+
+
+def test_missing_role_raises_precondition_error(notes):
+    with connection.cursor() as cursor:
+        cursor.execute("REVOKE rlsparity_enforced FROM CURRENT_USER")
+        cursor.execute("DROP ROLE rlsparity_enforced")
+
+    with pytest.raises(PreconditionError, match="ensure_roles"):
+        check_preconditions(connection, notes, 1)
+
+
+def test_exception_hierarchy_is_exported():
+    assert callable(check_preconditions)
+    assert issubclass(PreconditionError, RuntimeError)
+    for error in (RoleHasBypassRLS, RoleOwnsTable, RLSNotActive, NegativeControlFailed):
+        assert issubclass(error, PreconditionError)
