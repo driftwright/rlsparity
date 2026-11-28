@@ -27,9 +27,14 @@ def _principal(principal):
     return principal
 
 
+def _method(case):
+    method = getattr(case, "method", "GET") or "GET"
+    return method.upper() if isinstance(method, str) else "GET"
+
+
 def _error_message(case, error):
     label = principal_label(_principal(case.principal))
-    return f"ERROR  GET {case.url}  as {label}\n       {type(error).__name__}: {error}"
+    return f"ERROR  {_method(case)} {case.url}  as {label}\n       {type(error).__name__}: {error}"
 
 
 class ParityFailure(AssertionError):
@@ -83,12 +88,14 @@ class ParityChecker:
                 visible = row_visible(
                     case.model, case.pk, principal, connection=conn, context=context
                 )
+                method = _method(case)
                 outcome = probe_view(
                     self.client, conn, principal, case.url,
+                    method=method, data=case.data,
                     context=context, allowed_statuses=allowed, denied_statuses=denied,
                 )  # fmt: skip
                 finding = compare(
-                    outcome.allowed, visible, url=case.url, principal=who, method="GET",
+                    outcome.allowed, visible, url=case.url, principal=who, method=method,
                     view_status=outcome.status, model=model, pk=case.pk,
                 )  # fmt: skip
                 FINDINGS.append(finding)
