@@ -30,3 +30,20 @@ def test_correct_view_matches_the_policy(demo, checked):
     )
 
     assert finding.verdict == "OK"
+
+
+def test_correct_view_allows_the_owner(demo, checked):
+    # Alice owns the note, so the policy must make it visible to her. If the
+    # configured context were not applied, the policy would hide the row while
+    # the correct view still allows the owner, and check would raise a GAP.
+    finding = checked.check(
+        Case(
+            principal=Principal(demo.alice, label="alice"),
+            url=f"/notes/{demo.note_pk}/correct/",
+            model=Note,
+            pk=demo.note_pk,
+        )
+    )
+
+    assert finding.verdict == "OK"
+    assert finding.row_visible is True
