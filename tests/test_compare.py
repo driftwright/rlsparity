@@ -2,7 +2,16 @@
 
 import pytest
 
-from rlsparity.compare import GAP, OK, STRICTER, Finding, compare, verdict
+from rlsparity.compare import (
+    GAP,
+    OK,
+    STRICTER,
+    Finding,
+    ListFinding,
+    compare,
+    compare_ids,
+    verdict,
+)
 
 
 @pytest.mark.parametrize(
@@ -99,3 +108,68 @@ def test_finding_keeps_optional_case_context_and_formats_without_a_status():
 def test_finding_rejects_a_verdict_that_contradicts_the_table():
     with pytest.raises(ValueError, match="GAP"):
         Finding(verdict=GAP, view_allowed=False, row_visible=False, url="/x/")
+
+
+@pytest.mark.parametrize(
+    ("view_ids", "visible_ids", "expected", "fails", "leaked", "omitted"),
+    [
+        ([1, 2], [1, 2], OK, False, [], []),
+        ([1, 2], [1], GAP, True, [2], []),
+        ([1], [1, 2], STRICTER, False, [], [2]),
+        ([], [], OK, False, [], []),
+        ([1], [], GAP, True, [1], []),
+        ([], [1], STRICTER, False, [], [1]),
+    ],
+)
+def test_compare_ids_verdict_table(view_ids, visible_ids, expected, fails, leaked, omitted):
+    finding = compare_ids(view_ids, visible_ids, url="/notes/")
+
+    assert finding.verdict == expected
+    assert finding.is_failure is fails
+    assert finding.leaked == leaked
+    assert finding.omitted == omitted
+
+
+def test_gap_message_names_ids_and_lists_omitted():
+    finding = compare_ids(
+        [1, 3], [1, 2], url="/notes/leaky/", method="GET", principal="bob",
+        view_status=200, model="note",
+    )  # fmt: skip
+
+    message = finding.message
+    assert message.splitlines()[0] == "GAP  GET /notes/leaky/  as bob"
+    for part in ("GAP", "200", "model note", "leaked ids [3]", "omitted ids [2]"):
+        assert part in message
+
+
+def test_stricter_message_names_omitted_ids():
+    finding = compare_ids(
+        [1], [1, 2], url="/notes/", method="GET", principal="bob",
+        view_status=200, model="note",
+    )  # fmt: skip
+
+    message = finding.message
+    assert message.splitlines()[0] == "STRICTER  GET /notes/  as bob"
+    for part in ("STRICTER", "200", "omitted ids [2]"):
+        assert part in message
+
+
+def test_ok_message_is_empty():
+    finding = compare_ids([2], [2], url="/notes/")
+
+    assert finding.verdict == OK
+    assert finding.message == ""
+
+
+def test_list_finding_rejects_a_contradictory_verdict():
+    with pytest.raises(ValueError, match="GAP"):
+        ListFinding(verdict=OK, url="/notes/", view_ids=[1], visible_ids=[])
+
+
+def test_list_finding_sorts_its_id_lists():
+    finding = ListFinding(
+        verdict=STRICTER, url="/notes/", view_ids=[3], visible_ids=[3, 1, 2]
+    )  # fmt: skip
+
+    assert finding.view_ids == [3] and finding.visible_ids == [1, 2, 3]
+    assert finding.omitted == [1, 2]

@@ -42,8 +42,11 @@ def _unquoted(expression):
     return _QUOTED.sub("", expression)
 
 
-def check_preconditions(connection, model, pk, context=None, user=None):
-    """Return None when all preconditions hold; otherwise raise PreconditionError."""
+def check_preconditions(connection, model, pk=None, context=None, user=None):
+    """Return None when all preconditions hold; otherwise raise PreconditionError.
+
+    With no ``pk`` only the table-level checks run, for list cases.
+    """
     table = model._meta.db_table
     pk_column = model._meta.pk.column
 
@@ -55,7 +58,9 @@ def check_preconditions(connection, model, pk, context=None, user=None):
         _check_row_security_active(connection, table)
 
     with as_role(connection, BYPASS_ROLE, context=context, user=user):
-        _check_row_visible(connection, table, pk_column, pk)
+        _check_bypass_can_select(connection, table)
+        if pk is not None:
+            _check_row_visible(connection, table, pk_column, pk)
 
 
 def _check_role_attributes(connection):
@@ -133,17 +138,19 @@ def _check_row_security_active(connection, table):
         )
 
 
-def _check_row_visible(connection, table, pk_column, pk):
+def _check_bypass_can_select(connection, table):
     with connection.cursor() as cursor:
         cursor.execute("SELECT has_table_privilege(to_regclass(%s), 'SELECT')", [table])
         has_grant = cursor.fetchone()[0]
 
     if has_grant is not True:
         raise NegativeControlFailed(
-            f"role {BYPASS_ROLE!r} lacks SELECT on table {table!r}, so row {pk!r} in "
-            f"{pk_column!r} cannot be checked; run GRANT SELECT ON {table} TO {BYPASS_ROLE}."
+            f"role {BYPASS_ROLE!r} lacks SELECT on table {table!r}; "
+            f"run GRANT SELECT ON {table} TO {BYPASS_ROLE}."
         )
 
+
+def _check_row_visible(connection, table, pk_column, pk):
     query = sql.SQL("SELECT 1 FROM {} WHERE {} = %s").format(
         sql.Identifier(*table.split(".")), sql.Identifier(pk_column)
     )
