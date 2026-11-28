@@ -18,6 +18,7 @@ from rlsparity import (
 from rlsparity.compare import compare
 from rlsparity.labels import principal_label
 from rlsparity.plugin import (
+    ERRORS,
     FINDINGS,
     ParityChecker,
     ParityFailure,
@@ -52,6 +53,15 @@ urlpatterns = [
     path(f"{name}/<int:pk>/", status_view(status))
     for name, status in [("allow", 200), ("deny", 403), ("record", 200)]
 ] + [path("anon/<int:pk>/", anon_denied_view)]
+
+
+@pytest.fixture(autouse=True)
+def clear_summary_state():
+    FINDINGS.clear()
+    ERRORS.clear()
+    yield
+    FINDINGS.clear()
+    ERRORS.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -192,6 +202,7 @@ def test_check_all_continues_after_gap_and_error(setup):
     ((error_case, error),) = info.value.errors
     assert error_case is cases[1]
     assert isinstance(error, NegativeControlFailed)
+    assert ERRORS == [(cases[1], error)]
 
     with connection.cursor() as cursor:
         cursor.execute("SELECT current_user = session_user")
@@ -262,8 +273,11 @@ class Reporter:
         self.lines.append(line)
 
 
+def summary_case(url="/error/"):
+    return Case(principal=Principal(None, label="alice"), url=url, model=NoteModel, pk=1)
+
+
 def test_summary_lists_counts_and_stricter_findings():
-    FINDINGS.clear()
     FINDINGS.extend(
         [
             compare(True, True, url="/ok/"),
@@ -275,10 +289,36 @@ def test_summary_lists_counts_and_stricter_findings():
     pytest_terminal_summary(reporter)
 
     assert reporter.lines[0] == "rlsparity"
-    assert reporter.lines[1] == "3 cases checked: 1 gap, 1 stricter, 1 ok"
+    assert reporter.lines[1] == "3 cases checked: 1 gap, 1 stricter, 1 ok, 0 errored"
     assert any("STRICTER" in line for line in reporter.lines[2:])
 
     FINDINGS.clear()
     empty = Reporter()
     pytest_terminal_summary(empty)
     assert empty.lines == []
+
+
+def test_summary_counts_errors_alongside_findings():
+    FINDINGS.append(compare(True, True, url="/ok/"))
+    ERRORS.extend(
+        [
+            (summary_case("/error/1/"), RuntimeError("boom")),
+            (summary_case("/error/2/"), ValueError("bad")),
+        ]
+    )
+    reporter = Reporter()
+    pytest_terminal_summary(reporter)
+
+    assert reporter.lines[0] == "rlsparity"
+    assert reporter.lines[1] == "3 cases checked: 0 gap, 0 stricter, 1 ok, 2 errored"
+    assert any("RuntimeError: boom" in line for line in reporter.lines[2:])
+
+
+def test_summary_prints_when_only_errors_are_recorded():
+    ERRORS.append((summary_case(), RuntimeError("boom")))
+    reporter = Reporter()
+    pytest_terminal_summary(reporter)
+
+    assert reporter.lines[0] == "rlsparity"
+    assert reporter.lines[1] == "1 cases checked: 0 gap, 0 stricter, 0 ok, 1 errored"
+    assert any("RuntimeError: boom" in line for line in reporter.lines[2:])
