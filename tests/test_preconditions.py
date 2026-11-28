@@ -90,6 +90,29 @@ def test_missing_grant_fails_the_negative_control(notes):
         check_preconditions(connection, notes, 1)
 
 
+def test_list_preconditions_without_a_pk_pass(notes):
+    with connection.cursor() as cursor:
+        cursor.execute("DELETE FROM rlsparity_note")
+
+    assert check_preconditions(connection, notes) is None
+
+
+def test_list_preconditions_still_require_the_bypass_select_grant(notes):
+    with connection.cursor() as cursor:
+        cursor.execute("REVOKE SELECT ON rlsparity_note FROM rlsparity_bypass")
+
+    with pytest.raises(NegativeControlFailed, match="GRANT SELECT"):
+        check_preconditions(connection, notes)
+
+
+def test_list_preconditions_still_check_rls(notes):
+    with connection.cursor() as cursor:
+        cursor.execute("ALTER TABLE rlsparity_note DISABLE ROW LEVEL SECURITY")
+
+    with pytest.raises(RLSNotActive, match="ENABLE ROW LEVEL SECURITY"):
+        check_preconditions(connection, notes)
+
+
 def test_real_django_model_passes(roles):
     user_model = get_user_model()
     user = user_model.objects.create(username="rlsparity-preconditions-user")
