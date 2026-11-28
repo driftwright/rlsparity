@@ -187,6 +187,73 @@ def test_correct_view_matches_the_policy(rlsparity, rls_roles, bob, note_of_alic
 (or `PUT`, `PATCH`, `DELETE`) and pass optional `data={...}`; non-GET requests
 are rolled back.
 
+### List endpoints
+
+A detail check names one row. A list check compares the set of ids a list
+endpoint returns with the set of ids the policy allows for the principal.
+
+Declare a `ListCase` with the URL, the model and an `ids` extractor. The
+extractor is a dotted path into the JSON response or a callable:
+
+```python
+# tests/test_notes_list.py
+from notes.models import Note
+from rlsparity import ListCase, Principal
+
+
+def test_own_list_matches_the_policy(rlsparity, rls_roles, bob):
+    finding = rlsparity.check(
+        ListCase(
+            principal=Principal(bob, label="bob"),
+            url="/notes/own/",
+            model=Note,
+            ids="results.*.id",
+        )
+    )
+
+    assert finding.verdict == "OK"
+```
+
+The path `results.*.id` reads the `results` key, iterates the list and reads
+`id` from each entry. Pass a callable when the response needs other handling:
+
+```python
+def ids_from_response(response):
+    return [row["id"] for row in response.json()["results"]]
+
+
+ListCase(principal=Principal(bob, label="bob"), url="/notes/own/",
+         model=Note, ids=ids_from_response)
+```
+
+The checker requests the URL with RLS bypassed. It then reads the ids the policy
+allows with RLS enforced. Every view id goes through the model's primary key
+type, so the JSON string `"3"` and the database value `3` compare as equal. A
+value that cannot be converted is a case error and is reported like any other
+error.
+
+A view id the policy hides, or an id that is not in the table, is a GAP.
+`check` raises `ParityFailure` and the message names the method, URL, principal,
+model and the leaked ids:
+
+```
+GAP  GET /notes/leaky/  as bob
+     view returned 200 with RLS bypassed; leaked ids [1, 2] from model contenttypes.Note to bob under RLS
+```
+
+This output comes from the leaky list view in
+[`tests/demo/views.py`](tests/demo/views.py). A view id the policy allows but the
+view omits is STRICTER. The end-of-run summary reports it and the test does not
+fail:
+
+```
+STRICTER  GET /notes/partial/  as alice
+          view returned 200 with RLS bypassed; policy allows omitted ids [2] to alice under RLS
+```
+
+A denied response gives an empty set of view ids. If the policy also allows
+nothing, the case is OK. `check_all` accepts `Case` and `ListCase` in one list.
+
 ### GAP and STRICTER
 
 - **GAP** — the view returns the row with RLS bypassed, but the policy hides it.
@@ -202,6 +269,8 @@ are rolled back.
   (`Case.method`, with optional `Case.data`); non-GET requests are rolled back.
   The policy side is still SELECT visibility of the named row, not `WITH CHECK`
   or insert, update and delete policies, so write-policy coverage is not claimed.
+- List checks read a single response. Pagination is not handled: the view must
+  return every row on one response.
 - Policies must be keyed on session settings applied through `context`, not on
   `current_user` or `session_user` (`SET ROLE` does not change `session_user`).
   A policy that uses either raises a `PolicyUsesDatabaseUser` precondition error;
