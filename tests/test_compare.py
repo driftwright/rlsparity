@@ -8,8 +8,10 @@ from rlsparity.compare import (
     STRICTER,
     Finding,
     ListFinding,
+    WriteFinding,
     compare,
     compare_ids,
+    compare_write,
     verdict,
 )
 
@@ -173,3 +175,97 @@ def test_list_finding_sorts_its_id_lists():
 
     assert finding.view_ids == [3] and finding.visible_ids == [1, 2, 3]
     assert finding.omitted == [1, 2]
+
+
+@pytest.mark.parametrize(
+    ("view_allowed", "policy_allowed", "expected", "fails"),
+    [
+        (True, False, GAP, True),
+        (False, True, STRICTER, False),
+        (True, True, OK, False),
+        (False, False, OK, False),
+    ],
+)
+def test_compare_write_verdict_table(view_allowed, policy_allowed, expected, fails):
+    finding = compare_write(view_allowed, policy_allowed, url="/photos/12/", operation="update")
+
+    assert finding.verdict == expected
+    assert finding.is_failure is fails
+
+
+def test_write_gap_message():
+    finding = compare_write(
+        True,
+        False,
+        url="/photos/12/",
+        operation="update",
+        method="PUT",
+        principal="bob",
+        view_status=204,
+        model="photo",
+        pk=12,
+    )
+
+    message = finding.message
+    assert message.splitlines()[0] == "GAP  PUT /photos/12/  as bob"
+    for part in ("GAP", "PUT", "/photos/12/", "bob", "204", "rejects", "update of photo.12"):
+        assert part in message
+
+
+def test_write_gap_message_without_a_pk():
+    finding = compare_write(
+        True,
+        False,
+        url="/photos/",
+        operation="insert",
+        method="POST",
+        principal="bob",
+        view_status=201,
+        model="photo",
+    )
+
+    message = finding.message
+    assert "policy rejects the insert for bob under RLS" in message
+    assert "insert of" not in message
+    assert "row" not in message
+
+
+def test_write_stricter_message():
+    finding = compare_write(
+        False,
+        True,
+        url="/photos/12/",
+        operation="delete",
+        method="DELETE",
+        principal="bob",
+        view_status=403,
+        model="photo",
+        pk=12,
+    )
+
+    message = finding.message
+    assert message.splitlines()[0] == "STRICTER  DELETE /photos/12/  as bob"
+    for part in ("STRICTER", "403", "allows", "delete of photo.12"):
+        assert part in message
+
+
+@pytest.mark.parametrize(
+    ("view_allowed", "policy_allowed"),
+    [(True, True), (False, False)],
+)
+def test_ok_write_message_is_empty(view_allowed, policy_allowed):
+    finding = compare_write(view_allowed, policy_allowed, url="/notes/1/", operation="update")
+
+    assert finding.verdict == OK
+    assert finding.message == ""
+
+
+def test_write_finding_rejects_a_contradictory_verdict():
+    with pytest.raises(ValueError, match="GAP"):
+        WriteFinding(
+            verdict=OK,
+            url="/notes/1/",
+            operation="update",
+            view_allowed=True,
+            policy_allowed=False,
+        )

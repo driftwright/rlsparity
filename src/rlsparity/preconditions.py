@@ -27,6 +27,10 @@ class NegativeControlFailed(PreconditionError):
     """The bypass role cannot see the row, so visibility cannot be compared."""
 
 
+class RoleMissingWriteGrant(PreconditionError):
+    """The enforced role lacks the grant needed for the write under test."""
+
+
 class PolicyUsesDatabaseUser(PreconditionError):
     """A policy depends on the database user, which rlsparity cannot reproduce."""
 
@@ -35,6 +39,11 @@ _DATABASE_USER = re.compile(
     r"\b(current_user|session_user|current_role|session_role|user)\b", re.IGNORECASE
 )
 _QUOTED = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"")
+_WRITE_PRIVILEGES = {
+    "insert": "INSERT",
+    "update": "UPDATE",
+    "delete": "DELETE",
+}
 
 
 def _unquoted(expression):
@@ -61,6 +70,33 @@ def check_preconditions(connection, model, pk=None, context=None, user=None):
         _check_bypass_can_select(connection, table)
         if pk is not None:
             _check_row_visible(connection, table, pk_column, pk)
+
+
+def check_write_privilege(connection, model, operation):
+    """Raise RoleMissingWriteGrant when the enforced role lacks the write grant.
+
+    ``operation`` is ``"insert"``, ``"update"`` or ``"delete"``. The check runs
+    as the enforced role, so a grant to the session user cannot hide a missing
+    grant to that role. An unknown operation raises ``ValueError``.
+    """
+    try:
+        privilege = _WRITE_PRIVILEGES[operation]
+    except KeyError:
+        raise ValueError(f"unsupported operation: {operation!r}") from None
+
+    table = model._meta.db_table
+    with (
+        as_role(connection, ENFORCED_ROLE),
+        connection.cursor() as cursor,
+    ):
+        cursor.execute("SELECT has_table_privilege(to_regclass(%s), %s)", [table, privilege])
+        has_grant = cursor.fetchone()[0]
+
+    if has_grant is not True:
+        raise RoleMissingWriteGrant(
+            f"role {ENFORCED_ROLE!r} lacks {privilege} on table {table!r}; "
+            f"run GRANT {privilege} ON {table} TO {ENFORCED_ROLE}."
+        )
 
 
 def _check_role_attributes(connection):
