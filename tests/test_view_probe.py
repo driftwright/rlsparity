@@ -112,6 +112,22 @@ def test_unclassified_status_raises(client, principals, code):
 
 
 @pytest.mark.django_db
+def test_unclassified_status_uses_the_label_fallback(client, principals):
+    alice = principals.alice.user
+    with pytest.raises(UnclassifiedStatusError) as info:
+        probe_view(
+            client, connection, Principal(alice, label=""), "/status/500/", context=set_user_id
+        )
+    assert str(info.value).startswith(f"user pk {alice.pk} got unclassified status 500")
+
+    with pytest.raises(UnclassifiedStatusError) as info:
+        probe_view(
+            client, connection, Principal(None, label=""), "/status/500/", context=set_user_id
+        )
+    assert str(info.value).startswith("anonymous got unclassified status 500")
+
+
+@pytest.mark.django_db
 def test_status_sets_are_configurable(client, principals):
     allowed = probe_view(
         client, connection, principals.alice, "/status/403/", context=set_user_id,

@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from typing import Any
 
+from rlsparity.labels import principal_label
 from rlsparity.roles import BYPASS_ROLE, as_role
 
 DEFAULT_ALLOWED_STATUSES = frozenset({200})
@@ -23,12 +24,6 @@ class ViewOutcome:
 @dataclass(frozen=True)
 class ViewIdsOutcome(ViewOutcome):
     ids: frozenset = frozenset()
-
-
-def _describe(principal):
-    if principal.label:
-        return principal.label
-    return "anonymous" if principal.user is None else f"user pk {principal.user.pk}"
 
 
 def probe_view(
@@ -58,7 +53,7 @@ def probe_view(
     if response.status_code in denied_statuses:
         return ViewOutcome(False, response.status_code, response)
     raise UnclassifiedStatusError(
-        f"{_describe(principal)} got unclassified status {response.status_code} for {url}; "
+        f"{principal_label(principal)} got unclassified status {response.status_code} for {url}; "
         f"allowed={sorted(allowed_statuses)}, denied={sorted(denied_statuses)}"
     )
 

@@ -16,6 +16,7 @@ from rlsparity import (
     ensure_roles,
 )
 from rlsparity.compare import compare
+from rlsparity.labels import principal_label
 from rlsparity.plugin import (
     FINDINGS,
     ParityChecker,
@@ -213,6 +214,30 @@ def test_anonymous_user_principal_is_treated_as_anonymous(setup):
     )
     assert finding.verdict == "OK"
     assert finding.principal == "anon"
+
+
+def test_empty_label_falls_back_in_findings_and_errors(setup):
+    with pytest.raises(ParityFailure) as info:
+        setup.make(context=set_user_id).check_all(
+            [
+                case(Principal(setup.bob, label=""), "/allow/1/", 1),
+                case(Principal(setup.alice, label=""), "/record/999/", 999),
+            ]
+        )
+
+    message = str(info.value)
+    assert f"as user pk {setup.bob.pk}\n" in message
+    assert f"ERROR  GET /record/999/  as user pk {setup.alice.pk}" in message
+
+
+def test_principal_label_uses_a_provided_label():
+    assert principal_label(Principal(SimpleNamespace(pk=1), label="alice")) == "alice"
+
+
+@pytest.mark.parametrize("label", [None, ""])
+def test_principal_label_falls_back_when_the_label_is_missing(label):
+    assert principal_label(Principal(SimpleNamespace(pk=7), label=label)) == "user pk 7"
+    assert principal_label(Principal(None, label=label)) == "anonymous"
 
 
 def test_package_exports():
