@@ -7,8 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.0] - 2026-11-28
 
-First usable release. This is an early alpha: install it from git, not PyPI, and
-expect the API to change before 1.0.
+First usable release. This is an early alpha: install it with
+`pip install rlsparity`, and expect the API to change before 1.0.
 
 ### Added
 
