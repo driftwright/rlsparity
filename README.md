@@ -41,7 +41,7 @@ policies or view code, so it works with whatever your policies and views actuall
 database:
 
 ```bash
-pip install "git+https://github.com/driftwright/rlsparity.git"
+pip install rlsparity
 pip install pytest-django
 ```
 
