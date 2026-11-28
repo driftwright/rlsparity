@@ -1,0 +1,172 @@
+# rlsparity: design
+
+Status: draft. Nothing here is implemented yet.
+
+## Problem
+
+Apps that use PostgreSQL row-level security (RLS) as a second layer have two places
+that decide who may see a row: the Django view (or serializer, queryset, permission
+class) and the RLS policy. They are written at different times, in different
+languages, by possibly different people. They drift.
+
+The dangerous drift is when the view is **weaker** than the policy. Example, with
+made-up names:
+
+```python
+# view: any logged-in user may open a photo whose owner is active
+photo = get_object_or_404(Photo, pk=pk, owner__is_active=True)
+```
+
+```sql
+-- policy: the owner, or anyone if visibility = 'public',
+-- or a contact of the owner if visibility = 'contacts'
+CREATE POLICY photo_read ON photo FOR SELECT USING (...);
+```
+
+A logged-in stranger requesting a `contacts` photo gets a 404 in production,
+because RLS filters the row out. The view never decided that. With RLS off (a
+superuser script, a wrong role, a test database set up as the table owner) the same
+request returns 200. No test fails, because the test database usually bypasses RLS
+while production enforces it, so neither environment exercises the gap.
+
+The mirror case (view stricter than the policy) is not a leak, but it is often a
+bug: the feature silently does less than the policy allows.
+
+## Prior art and what is missing
+
+| Tool | What it covers | Gap for this problem |
+|---|---|---|
+| [pgrls](https://github.com/pgrls/pgrls) | Static lint of policies (68 rules), Z3 tenant-isolation proof, pytest plugin for SQL-level RLS tests, policy diff | Works at the SQL layer. Never looks at what a Django view returns. |
+| [Supabase splinter](https://github.com/supabase/splinter) | SQL lints: RLS disabled, `USING (true)`, missing policies | Policy hygiene only. |
+| [pgTAP RLS tests](https://supabase.com/docs/guides/database/postgres/testing-row-level-security) | Hand-written SQL assertions per role | No application layer. |
+| [django-rls](https://github.com/kdpisda/django-rls), [django-boundary](https://github.com/icvoss/django-boundary) | Define policies from Django, set session context, multi-tenancy | Generate and run RLS. Do not compare it with the view logic. |
+| [authzprobe](https://github.com/gl1tchdust/api-authz-testing-playbook), Autorize, RoleBreaker | Black-box HTTP access matrices, user A vs user B | Compare principals with each other, not application logic with the database policy. No notion of RLS. |
+
+Nobody checks the seam: "does the view, taken alone, enforce what the policy
+enforces?" That is the whole scope of this project.
+
+## Approach
+
+Considered:
+
+- **Static**: read `pg_policies` and migrations, read view code, compare. Rejected for
+  the MVP. Policies are arbitrary SQL (subqueries, functions), views are arbitrary
+  Python (querysets, permission classes, helpers). A faithful static comparison is a
+  research project and would produce either noise or silence.
+- **Differential (chosen)**: ask the real database and the real view, and compare
+  the answers. The database already knows how to evaluate its own policies, and
+  Django already knows how to run its own views. We only orchestrate.
+
+For every declared case (principal, endpoint, row), inside one test transaction:
+
+1. **Seed** rows as the test connection's normal (privileged) user.
+2. **Policy probe**: switch to `rlsparity_enforced` (`SET LOCAL ROLE`, a role without
+   `BYPASSRLS`, not the table owner), apply the principal's session context
+   (for example `set_config('app.user_id', ...)`), and check whether the row is
+   visible with a direct query on the model's table.
+3. **View probe**: switch to `rlsparity_bypass` (a role with `BYPASSRLS`), apply the
+   same context, request the endpoint through Django's test client as that
+   principal, and classify the response (allowed or denied).
+4. **Compare** and report.
+
+| View (RLS bypassed) | Row visible under RLS | Verdict |
+|---|---|---|
+| allowed | no | **GAP**: the view relies on RLS. Fails the test. |
+| denied | yes | **STRICTER**: view hides what policy allows. Reported, not failed by default. |
+| allowed | yes | ok |
+| denied | no | ok |
+
+Precondition checks (a failed precondition is an error, never a pass):
+
+- the row exists when seen by the bypass role (negative control),
+- `row_security_active(table)` is true for the enforced role,
+- the enforced role really has no `BYPASSRLS` and does not own the table.
+
+This also catches the quiet failure where a test passes only because the connection
+was a superuser.
+
+Why a pytest plugin: it runs in the user's existing suite and fixtures, inside
+`TestCase`/`pytest-django` transactions, so no extra database or process is needed.
+
+### User-facing shape (sketch, will change)
+
+```python
+# conftest.py
+from rlsparity import Principal, Case
+
+def set_context(cursor, user):
+    cursor.execute("SELECT set_config('app.user_id', %s, true)", [str(user.pk)])
+
+RLSPARITY = dict(context=set_context, allowed_statuses={200}, denied_statuses={403, 404})
+
+def test_photo_detail_parity(rlsparity, alice, bob, photo_of_alice):
+    rlsparity.check(
+        Case(principal=Principal(bob, label="bob"), url=f"/photos/{photo_of_alice.pk}/",
+             model=Photo, pk=photo_of_alice.pk)
+    )
+```
+
+`check` raises with a message such as:
+
+```
+GAP  GET /photos/12/  as bob
+     view returned 200 with RLS bypassed; policy hides photo.12 from bob under RLS
+```
+
+## Scope
+
+### MVP
+
+- PostgreSQL only, Django >= 4.2, pytest.
+- Read access (GET) on a single object endpoint, plus list endpoints compared by the
+  set of ids returned.
+- Principals are Django users (or anonymous); session context via a user-supplied
+  callable.
+- Explicitly declared cases. No discovery.
+- Roles and grants are created by a helper the user calls from a fixture.
+
+### Not in the MVP
+
+- Writes (INSERT/UPDATE/DELETE, `WITH CHECK`).
+- Automatic enumeration of URLs and objects.
+- Django REST framework specifics (plain responses work already).
+- Policies that depend on `current_user` instead of session settings.
+- Any static analysis.
+
+### Known limits
+
+- It proves nothing about cases you do not declare. It is a regression net, not a
+  verifier.
+- Only observable outputs are compared: status class and returned ids. A view that
+  returns the row's existence through a side channel is not detected.
+- `SET ROLE` does not change `session_user`; policies written against
+  `session_user` need a different setup.
+
+## Implementation plan
+
+Each step is meant to stay under about 250 changed lines and five files.
+
+1. **Package skeleton.** `src/rlsparity/` with `__init__`, `plugin` (registers the
+   fixture), the `Principal` and `Case` dataclasses, a smoke test, and the Postgres
+   test settings.
+2. **Roles.** `roles.py`: create/grant helper for the enforced and bypass roles;
+   context manager `as_role(connection, role, context, user)` using `SET LOCAL ROLE`.
+   Tests against a real database.
+3. **Preconditions.** `preconditions.py`: checks for `BYPASSRLS`, ownership,
+   `row_security_active`, and the negative control; clear error types.
+4. **Policy probe.** `probes.py`: `row_visible(model, pk, principal)` under the
+   enforced role; list variant returning visible ids.
+5. **View probe.** `probes.py`: request via the test client as the principal under
+   the bypass role; classify by configured status sets; list variant extracts ids
+   through a user-supplied callable.
+6. **Comparison.** `compare.py`: `Finding` dataclass and the verdict table above,
+   pure functions, table-driven tests.
+7. **Fixture and report.** `plugin.py`: the `rlsparity` fixture with `check` and
+   `check_all`, failure messages, optional summary at the end of the run.
+8. **Demo app.** `tests/demo/`: a tiny generic notes/photos app with an RLS policy,
+   one deliberately leaky view and one correct view; an end-to-end test asserting
+   the GAP and the pass.
+9. **CI and docs.** GitHub Actions with a PostgreSQL service for Django 4.2, 5.x
+   and Python 3.10 to 3.13; usage section in the README.
+
+After the MVP: write operations, discovery from the URL conf, DRF helpers.
