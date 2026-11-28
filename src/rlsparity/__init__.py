@@ -7,6 +7,7 @@ from rlsparity.compare import Finding, compare
 from rlsparity.plugin import ParityFailure
 from rlsparity.preconditions import (
     NegativeControlFailed,
+    PolicyUsesDatabaseUser,
     PreconditionError,
     RLSNotActive,
     RoleHasBypassRLS,
@@ -23,6 +24,7 @@ __all__ = [
     "Finding",
     "NegativeControlFailed",
     "ParityFailure",
+    "PolicyUsesDatabaseUser",
     "PreconditionError",
     "Principal",
     "RLSNotActive",
