@@ -194,6 +194,27 @@ def test_correct_update_matches_the_policy(demo, checked):
     assert finding.policy_allowed is True
 
 
+def test_strict_update_is_stricter_and_not_a_failure(demo, checked):
+    finding = checked.check(
+        WriteCase(
+            principal=Principal(demo.alice, label="alice"),
+            url=f"/notes/{demo.note_pk}/strict-update/",
+            model=Note,
+            pk=demo.note_pk,
+            values={"title": "x"},
+            method="PATCH",
+            operation="update",
+        )
+    )
+
+    assert finding.verdict == "STRICTER"
+    assert finding.is_failure is False
+    assert finding.view_status == 403
+    assert finding.policy_allowed is True
+    assert "policy allows" in finding.message
+    assert "update" in finding.message
+
+
 def test_leaky_delete_is_a_gap(demo, checked):
     url = f"/notes/{demo.note_pk}/leaky-delete/"
     with pytest.raises(ParityFailure) as info:

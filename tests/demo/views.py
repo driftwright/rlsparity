@@ -39,6 +39,12 @@ def correct_update(request, pk):
 
 
 @login_required
+def strict_update(request, pk):
+    # STRICTER than the policy: this view always denies updates.
+    return HttpResponseForbidden()
+
+
+@login_required
 def leaky_reassign(request, pk, owner_pk):
     # GAP: the view reassigns any row to any owner.
     Note.objects.filter(pk=pk).update(owner_id=owner_pk)
@@ -101,6 +107,7 @@ urlpatterns = [
     path("notes/<int:pk>/correct/", correct_note),
     path("notes/<int:pk>/leaky-update/", leaky_update),
     path("notes/<int:pk>/correct-update/", correct_update),
+    path("notes/<int:pk>/strict-update/", strict_update),
     path("notes/<int:pk>/leaky-reassign/<int:owner_pk>/", leaky_reassign),
     path("notes/<int:pk>/leaky-delete/", leaky_delete),
     path("notes/<int:pk>/correct-delete/", correct_delete),
