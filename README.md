@@ -181,6 +181,10 @@ def test_correct_view_matches_the_policy(rlsparity, rls_roles, bob, note_of_alic
 `check` returns a `Finding` and raises `ParityFailure` for a failing case.
 `check_all([...])` runs several cases and raises once at the end.
 
+`Case` defaults to `method="GET"`. For a write endpoint, set `method="POST"`
+(or `PUT`, `PATCH`, `DELETE`) and pass optional `data={...}`; non-GET requests
+are rolled back.
+
 ### GAP and STRICTER
 
 - **GAP** — the view returns the row with RLS bypassed, but the policy hides it.
@@ -192,7 +196,10 @@ def test_correct_view_matches_the_policy(rlsparity, rls_roles, bob, note_of_alic
 
 ### Current limits
 
-- Reads (`GET`) only. Writes and `WITH CHECK` are not covered.
+- The view probe can issue `GET`, `POST`, `PUT`, `PATCH` and `DELETE`
+  (`Case.method`, with optional `Case.data`); non-GET requests are rolled back.
+  The policy side is still SELECT visibility of the named row, not `WITH CHECK`
+  or insert, update and delete policies, so write-policy coverage is not claimed.
 - Policies must be keyed on session settings applied through `context`, not on
   `current_user` or `session_user` (`SET ROLE` does not change `session_user`).
   A policy that uses either raises a `PolicyUsesDatabaseUser` precondition error;
