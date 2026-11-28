@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `check` and `check_all` accept `WriteCase` alongside `Case` and `ListCase`.
 - `check_preconditions` no longer needs a `pk`. Without one it runs the
   table-level checks and skips the per-row control.
+- `Grant`, `missing_grants` and `check_grants`: report every GRANT the two
+  parity roles still need as ready-to-run SQL, deduplicated and in a stable
+  order. Nothing is executed.
+- `MissingGrants`: a `PreconditionError` that lists every missing statement, one
+  per line, ready to paste. `ParityChecker.missing_grants` uses the checker's
+  connection.
 
 ## [0.1.0] - 2026-11-28
 
