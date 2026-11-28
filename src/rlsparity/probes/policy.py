@@ -16,10 +16,12 @@ def row_visible(model, pk, principal, *, connection, context=None):
     query = sql.SQL("SELECT 1 FROM {} WHERE {} = %s").format(
         sql.Identifier(meta.db_table), sql.Identifier(meta.pk.column)
     )
-    with as_role(connection, ENFORCED_ROLE, context=context, user=principal.user):
-        with connection.cursor() as cursor:
-            cursor.execute(query, [pk])
-            return cursor.fetchone() is not None
+    with (
+        as_role(connection, ENFORCED_ROLE, context=context, user=principal.user),
+        connection.cursor() as cursor,
+    ):
+        cursor.execute(query, [pk])
+        return cursor.fetchone() is not None
 
 
 def visible_ids(model, principal, *, connection, context=None):
@@ -28,7 +30,9 @@ def visible_ids(model, principal, *, connection, context=None):
     query = sql.SQL("SELECT {} FROM {}").format(
         sql.Identifier(meta.pk.column), sql.Identifier(meta.db_table)
     )
-    with as_role(connection, ENFORCED_ROLE, context=context, user=principal.user):
-        with connection.cursor() as cursor:
-            cursor.execute(query)
-            return [row[0] for row in cursor.fetchall()]
+    with (
+        as_role(connection, ENFORCED_ROLE, context=context, user=principal.user),
+        connection.cursor() as cursor,
+    ):
+        cursor.execute(query)
+        return [row[0] for row in cursor.fetchall()]
