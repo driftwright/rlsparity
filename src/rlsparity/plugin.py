@@ -233,6 +233,7 @@ class ParityChecker:
                     self.client, conn, principal, case.url,
                     method=method, data=case.data, extract_ids=_id_extractor(case.ids),
                     context=context, allowed_statuses=allowed, denied_statuses=denied,
+                    next_url=case.next_url,
                 )  # fmt: skip
                 finding = compare_ids(
                     _normalise_ids(case.model, outcome.ids), visible, url=case.url,
