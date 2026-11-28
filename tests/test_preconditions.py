@@ -8,6 +8,7 @@ from psycopg import sql
 from rlsparity import (
     ENFORCED_ROLE,
     NegativeControlFailed,
+    PolicyUsesDatabaseUser,
     PreconditionError,
     RLSNotActive,
     RoleHasBypassRLS,
@@ -100,6 +101,72 @@ def test_real_django_model_passes(roles):
     assert check_preconditions(connection, user_model, user.pk) is None
 
 
+def test_policy_using_current_user_raises(notes):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "CREATE POLICY rlsparity_policy ON rlsparity_note FOR SELECT "
+            "USING (current_user = 'someone')"
+        )
+
+    with pytest.raises(PolicyUsesDatabaseUser, match="current_user") as info:
+        check_preconditions(connection, notes, 1)
+
+    assert "rlsparity_policy" in str(info.value)
+    assert "rlsparity_note" in str(info.value)
+
+
+def test_policy_using_session_user_in_with_check_raises(notes):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "CREATE POLICY rlsparity_policy ON rlsparity_note FOR ALL "
+            "USING (true) WITH CHECK (session_user = 'someone')"
+        )
+
+    with pytest.raises(PolicyUsesDatabaseUser, match="session_user"):
+        check_preconditions(connection, notes, 1)
+
+
+def test_policy_using_session_setting_returns_none(roles):
+    table = "rlsparity_session_setting"
+    model = SimpleNamespace(_meta=SimpleNamespace(db_table=table, pk=SimpleNamespace(column="id")))
+    with connection.cursor() as cursor:
+        cursor.execute(f"CREATE TABLE {table} (id integer PRIMARY KEY, owner_id integer)")
+        cursor.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
+        cursor.execute(
+            f"CREATE POLICY {table}_policy ON {table} FOR SELECT "
+            "USING (current_setting('app.user_id', true) = owner_id::text)"
+        )
+        cursor.execute(f"GRANT SELECT ON {table} TO rlsparity_bypass")
+        cursor.execute(f"INSERT INTO {table} (id, owner_id) VALUES (1, 7)")
+
+    user = SimpleNamespace(pk=7)
+
+    def context(cursor, context_user):
+        cursor.execute("SELECT set_config('app.user_id', %s, true)", [str(context_user.pk)])
+
+    assert check_preconditions(connection, model, 1, context=context, user=user) is None
+
+
+def test_policy_with_substring_identifier_does_not_raise(notes):
+    with connection.cursor() as cursor:
+        cursor.execute("ALTER TABLE rlsparity_note ADD COLUMN user_id integer")
+        cursor.execute(
+            "CREATE POLICY rlsparity_policy ON rlsparity_note FOR SELECT USING (user_id = 1)"
+        )
+
+    assert check_preconditions(connection, notes, 1) is None
+
+
+def test_policy_with_user_in_a_setting_name_does_not_raise(notes):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "CREATE POLICY rlsparity_policy ON rlsparity_note FOR SELECT "
+            "USING (current_setting('app.user', true) = body)"
+        )
+
+    assert check_preconditions(connection, notes, 1) is None
+
+
 def test_missing_role_raises_precondition_error(notes):
     with connection.cursor() as cursor:
         cursor.execute("REVOKE rlsparity_enforced FROM CURRENT_USER")
@@ -112,5 +179,11 @@ def test_missing_role_raises_precondition_error(notes):
 def test_exception_hierarchy_is_exported():
     assert callable(check_preconditions)
     assert issubclass(PreconditionError, RuntimeError)
-    for error in (RoleHasBypassRLS, RoleOwnsTable, RLSNotActive, NegativeControlFailed):
+    for error in (
+        RoleHasBypassRLS,
+        RoleOwnsTable,
+        RLSNotActive,
+        NegativeControlFailed,
+        PolicyUsesDatabaseUser,
+    ):
         assert issubclass(error, PreconditionError)
