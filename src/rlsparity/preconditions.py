@@ -1,5 +1,7 @@
 """Precondition checks for RLS parity comparisons."""
 
+import re
+
 from psycopg import sql
 
 from rlsparity.roles import BYPASS_ROLE, ENFORCED_ROLE, as_role
@@ -25,6 +27,21 @@ class NegativeControlFailed(PreconditionError):
     """The bypass role cannot see the row, so visibility cannot be compared."""
 
 
+class PolicyUsesDatabaseUser(PreconditionError):
+    """A policy depends on the database user, which rlsparity cannot reproduce."""
+
+
+_DATABASE_USER = re.compile(
+    r"\b(current_user|session_user|current_role|session_role|user)\b", re.IGNORECASE
+)
+_QUOTED = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"")
+
+
+def _unquoted(expression):
+    """Drop string literals and quoted identifiers before looking for keywords."""
+    return _QUOTED.sub("", expression)
+
+
 def check_preconditions(connection, model, pk, context=None, user=None):
     """Return None when all preconditions hold; otherwise raise PreconditionError."""
     table = model._meta.db_table
@@ -32,6 +49,7 @@ def check_preconditions(connection, model, pk, context=None, user=None):
 
     _check_role_attributes(connection)
     _check_role_owns_nothing(connection, table)
+    _check_policies_use_session_settings(connection, table)
 
     with as_role(connection, ENFORCED_ROLE):
         _check_row_security_active(connection, table)
@@ -78,6 +96,29 @@ def _check_role_owns_nothing(connection, table):
             f"role {ENFORCED_ROLE!r} owns table {table!r}, so RLS is not enforced for it; "
             f"run ALTER TABLE {table} OWNER TO <another role>."
         )
+
+
+def _check_policies_use_session_settings(connection, table):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT p.polname, pg_get_expr(p.polqual, p.polrelid), "
+            "pg_get_expr(p.polwithcheck, p.polrelid) "
+            "FROM pg_policy p WHERE p.polrelid = to_regclass(%s) ORDER BY p.polname",
+            [table],
+        )
+        policies = cursor.fetchall()
+
+    for name, qual, with_check in policies:
+        for expression in (qual, with_check):
+            if expression is None:
+                continue
+            match = _DATABASE_USER.search(_unquoted(expression))
+            if match is not None:
+                raise PolicyUsesDatabaseUser(
+                    f"policy {name!r} on table {table!r} uses {match.group(0).lower()!r}; "
+                    "rlsparity applies the principal through a session setting (context) and "
+                    "cannot check policies that depend on current_user or session_user."
+                )
 
 
 def _check_row_security_active(connection, table):

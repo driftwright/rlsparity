@@ -195,6 +195,9 @@ def test_correct_view_matches_the_policy(rlsparity, rls_roles, bob, note_of_alic
 - Reads (`GET`) only. Writes and `WITH CHECK` are not covered.
 - Policies must be keyed on session settings applied through `context`, not on
   `current_user` or `session_user` (`SET ROLE` does not change `session_user`).
+  A policy that uses either raises a `PolicyUsesDatabaseUser` precondition error;
+  this is a hard error, not a supported mode. The check looks at the policy
+  expression itself, not at functions the policy calls.
 - Only explicitly declared cases are checked. It proves nothing about cases you
   do not declare.
 - PostgreSQL, Django >= 4.2 and pytest are required.
