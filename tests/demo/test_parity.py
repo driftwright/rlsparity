@@ -3,7 +3,7 @@
 import pytest
 from tests.demo.models import Note
 
-from rlsparity import Case, ListCase, ParityFailure, Principal
+from rlsparity import Case, ListCase, ParityFailure, Principal, WriteCase
 
 
 def test_leaky_view_is_reported_as_a_gap(demo, checked):
@@ -135,3 +135,127 @@ def test_denied_list_for_anonymous_is_ok(demo, checked):
     assert finding.view_status == 403
     assert finding.view_ids == []
     assert finding.visible_ids == []
+
+
+def test_leaky_update_is_a_gap(demo, checked):
+    url = f"/notes/{demo.note_pk}/leaky-update/"
+    with pytest.raises(ParityFailure) as info:
+        checked.check(
+            WriteCase(
+                principal=Principal(demo.bob, label="bob"),
+                url=url,
+                model=Note,
+                pk=demo.note_pk,
+                values={"title": "updated"},
+                method="PATCH",
+            )
+        )
+
+    message = str(info.value)
+    assert "GAP" in message
+    assert "PATCH" in message
+    assert url in message
+    assert "bob" in message
+    assert "update" in message
+
+
+def test_leaky_update_to_a_foreign_owner_is_a_gap(demo, checked):
+    url = f"/notes/{demo.bob_note_pk}/leaky-reassign/{demo.alice.pk}/"
+    with pytest.raises(ParityFailure) as info:
+        checked.check(
+            WriteCase(
+                principal=Principal(demo.bob, label="bob"),
+                url=url,
+                model=Note,
+                pk=demo.bob_note_pk,
+                values={"owner_id": demo.alice.pk},
+                method="PATCH",
+            )
+        )
+
+    assert "GAP" in str(info.value)
+    assert "update" in str(info.value)
+
+
+def test_correct_update_matches_the_policy(demo, checked):
+    finding = checked.check(
+        WriteCase(
+            principal=Principal(demo.alice, label="alice"),
+            url=f"/notes/{demo.note_pk}/correct-update/",
+            model=Note,
+            pk=demo.note_pk,
+            values={"title": "updated"},
+            method="PATCH",
+        )
+    )
+
+    assert finding.verdict == "OK"
+    assert finding.view_status == 204
+    assert finding.policy_allowed is True
+
+
+def test_leaky_delete_is_a_gap(demo, checked):
+    url = f"/notes/{demo.note_pk}/leaky-delete/"
+    with pytest.raises(ParityFailure) as info:
+        checked.check(
+            WriteCase(
+                principal=Principal(demo.bob, label="bob"),
+                url=url,
+                model=Note,
+                pk=demo.note_pk,
+                method="DELETE",
+            )
+        )
+
+    assert "GAP" in str(info.value)
+    assert "DELETE" in str(info.value)
+    assert "delete" in str(info.value)
+
+
+def test_correct_delete_matches_the_policy(demo, checked):
+    finding = checked.check(
+        WriteCase(
+            principal=Principal(demo.bob, label="bob"),
+            url=f"/notes/{demo.note_pk}/correct-delete/",
+            model=Note,
+            pk=demo.note_pk,
+            method="DELETE",
+        )
+    )
+
+    assert finding.verdict == "OK"
+    assert finding.view_status == 404
+    assert finding.policy_allowed is False
+
+
+def test_leaky_create_with_a_foreign_owner_is_a_gap(demo, checked):
+    url = f"/notes/create/{demo.alice.pk}/leaky/"
+    with pytest.raises(ParityFailure) as info:
+        checked.check(
+            WriteCase(
+                principal=Principal(demo.bob, label="bob"),
+                url=url,
+                model=Note,
+                values={"owner_id": demo.alice.pk, "title": "new"},
+                method="POST",
+            )
+        )
+
+    assert "GAP" in str(info.value)
+    assert "insert" in str(info.value)
+
+
+def test_correct_create_matches_the_policy(demo, checked):
+    finding = checked.check(
+        WriteCase(
+            principal=Principal(demo.bob, label="bob"),
+            url="/notes/create/correct/",
+            model=Note,
+            values={"owner_id": demo.bob.pk, "title": "new"},
+            method="POST",
+        )
+    )
+
+    assert finding.verdict == "OK"
+    assert finding.view_status == 201
+    assert finding.policy_allowed is True
