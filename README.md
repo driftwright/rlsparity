@@ -1,7 +1,8 @@
 # rlsparity
 
-> **Status: early alpha (0.1.0).** The library works and is usable from git, but
-> this is not a 1.0: the API may still change. Nothing is on PyPI. See
+> **Status: early alpha (0.1.0).** The library works and is on
+> [PyPI](https://pypi.org/project/rlsparity/), but this is not a 1.0: the API may
+> still change. See
 > [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 Many Django apps use PostgreSQL row-level security (RLS) as a second layer behind
@@ -36,7 +37,7 @@ policies or view code, so it works with whatever your policies and views actuall
 
 ### Install
 
-`rlsparity` is not on PyPI. Install it from this repository, plus
+Install `rlsparity` from PyPI, plus
 [pytest-django](https://pytest-django.readthedocs.io/) and a PostgreSQL test
 database:
 
