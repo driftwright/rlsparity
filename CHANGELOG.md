@@ -31,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `MissingGrants`: a `PreconditionError` that lists every missing statement, one
   per line, ready to paste. `ParityChecker.missing_grants` uses the checker's
   connection.
+- `--rlsparity-report=PATH`: write a machine-readable JSON report at the end of
+  the session, also when tests failed. Nothing is written without the option.
+- `build_report` and `write_report`: the pure report builder and the UTF-8 writer,
+  plus `SCHEMA_VERSION` for the versioned schema.
+- A "JSON report and CI" section in the README with a real report example and a
+  GitHub Actions workflow that uploads the report as an artifact.
 
 ## [0.1.0] - 2026-11-28
 

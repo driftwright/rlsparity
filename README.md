@@ -395,6 +395,186 @@ same view, status and row, but it says `policy allows` where the GAP line says
 A matching allow or deny is OK. Writes go through the same verdict table as
 reads.
 
+### JSON report and CI
+
+The terminal summary is for people. When CI or a dashboard needs the same result,
+ask for the JSON report.
+
+#### Write the report
+
+1. Add `--rlsparity-report=PATH` to the pytest command. Without the option nothing
+   is written and nothing changes.
+2. Run pytest as usual. The file is written once at the end of the session, also
+   when tests failed. Parent directories are created.
+3. Read the file with any JSON tool. It is UTF-8, indented by two spaces, with a
+   fixed key order and one trailing newline.
+
+```bash
+python -m pytest --rlsparity-report=reports/rlsparity.json
+```
+
+The report records the cases that ran through `check` or `check_all` on the
+checker, in the order checked, including errors between findings. `missing_grants`
+lists grants reported by `checker.missing_grants` or by a `MissingGrants` error
+from `check_all`, deduplicated and in the same stable order as the helper.
+
+#### What you see
+
+This is the report from a demo run of `tests/demo`, using the correct detail view,
+the correct list view and the leaky update. The ids depend on the database. The demo
+model is labelled `contenttypes.Note` because it borrows that app label.
+
+```json
+{
+  "version": 1,
+  "summary": {
+    "cases": 3,
+    "gap": 1,
+    "stricter": 0,
+    "ok": 2,
+    "errored": 0
+  },
+  "cases": [
+    {
+      "kind": "detail",
+      "verdict": "OK",
+      "method": "GET",
+      "url": "/notes/1/correct/",
+      "principal": "bob",
+      "model": "contenttypes.Note",
+      "view_status": 404,
+      "message": "",
+      "pk": 1,
+      "view_allowed": false,
+      "row_visible": false
+    },
+    {
+      "kind": "list",
+      "verdict": "OK",
+      "method": "GET",
+      "url": "/notes/own/",
+      "principal": "bob",
+      "model": "contenttypes.Note",
+      "view_status": 200,
+      "message": "",
+      "view_ids": [
+        3
+      ],
+      "visible_ids": [
+        3
+      ],
+      "leaked": [],
+      "omitted": []
+    },
+    {
+      "kind": "write",
+      "verdict": "GAP",
+      "method": "PATCH",
+      "url": "/notes/1/leaky-update/",
+      "principal": "bob",
+      "model": "contenttypes.Note",
+      "view_status": 204,
+      "message": "GAP  PATCH /notes/1/leaky-update/  as bob\n     view returned 204 with RLS bypassed; policy rejects the update of contenttypes.Note.1 for bob under RLS",
+      "operation": "update",
+      "pk": 1,
+      "view_allowed": true,
+      "row_visible": false
+    }
+  ],
+  "mismatches": [
+    {
+      "index": 2,
+      "verdict": "GAP",
+      "message": "GAP  PATCH /notes/1/leaky-update/  as bob\n     view returned 204 with RLS bypassed; policy rejects the update of contenttypes.Note.1 for bob under RLS"
+    }
+  ],
+  "missing_grants": []
+}
+```
+
+| key | kinds | meaning |
+| --- | --- | --- |
+| `version` | top level | Schema version, currently `1`. |
+| `summary` | top level | `cases`, `gap`, `stricter`, `ok` and `errored` counts, the same as the terminal line. |
+| `cases` | top level | One object per checked case, in the order checked, including errors between findings. |
+| `mismatches` | top level | The GAP and STRICTER cases as `index` (position in `cases`), `verdict` and `message`. |
+| `missing_grants` | top level | `role`, `privilege`, `kind`, `name` and ready-to-run `sql`, or an empty list. |
+| `kind` | case | `detail`, `list` or `write`. |
+| `verdict` | case | `GAP`, `STRICTER`, `OK` or `ERROR`. |
+| `method`, `url`, `principal`, `model` | case | The checked request, principal and model. |
+| `view_status` | case | The status the view returned, `null` when it was never computed. |
+| `message` | case | The terminal message, `""` for OK. |
+| `pk`, `view_allowed`, `row_visible` | detail and write | The row, what the view allowed and what the policy allowed. For write cases `row_visible` is the policy outcome. |
+| `operation` | write | `insert`, `update` or `delete`. For an ERROR case it is the value set on the case, or `null`. |
+| `view_ids`, `visible_ids`, `leaked`, `omitted` | list | The ids the view returned and the ids the policy allows. `leaked` are returned but hidden by the policy. `omitted` are allowed by the policy but not returned. |
+| `error` | ERROR | `type` and `message`, always the last key. Fields the run never computed are `null`. |
+
+The schema version changes only on a breaking change. New keys may be added
+without a version bump, so ignore keys you do not know. A session that checked no
+case writes a valid report with zero counts and empty lists.
+
+#### GitHub Actions
+
+This workflow runs the checks against a Postgres service and uploads the report.
+It is a starting point for your project, not for this repository.
+
+```yaml
+name: rlsparity
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: app_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d app_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      # Point your Django test settings at this service, for example through
+      # environment variables that your settings module reads: host localhost,
+      # port 5432, user postgres, password postgres.
+      - name: Install the project
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt rlsparity pytest-django
+
+      - name: Run the RLS parity checks
+        run: python -m pytest --rlsparity-report=rlsparity-report.json
+
+      - name: Upload the JSON report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: rlsparity-report
+          path: rlsparity-report.json
+          if-no-files-found: warn
+```
+
+It assumes a Postgres service with a health check, Django test settings that read
+the service's host, port, user and password from the environment, and a superuser
+connection role so `ensure_roles` can create the two parity roles. Set
+`DJANGO_SETTINGS_MODULE` for your project as usual.
+
 ### GAP and STRICTER
 
 - **GAP** — the view returns the row with RLS bypassed, but the policy hides it.
