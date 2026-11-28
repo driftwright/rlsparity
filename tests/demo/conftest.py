@@ -61,15 +61,23 @@ def demo(settings, db):
     alice = User.objects.create_user("alice")
     bob = User.objects.create_user("bob")
     with connection.cursor() as cursor:
-        cursor.execute(
-            sql.SQL("INSERT INTO {} (owner_id, title) VALUES (%s, %s) RETURNING id").format(
-                sql.Identifier(TABLE)
-            ),
-            [alice.pk, "Alice's note"],
+        insert = sql.SQL("INSERT INTO {} (owner_id, title) VALUES (%s, %s) RETURNING id").format(
+            sql.Identifier(TABLE)
         )
+        cursor.execute(insert, [alice.pk, "Alice's note"])
         note_pk = cursor.fetchone()[0]
+        cursor.execute(insert, [alice.pk, "Alice's draft note"])
+        draft_pk = cursor.fetchone()[0]
+        cursor.execute(insert, [bob.pk, "Bob's note"])
+        bob_note_pk = cursor.fetchone()[0]
 
-    return SimpleNamespace(alice=alice, bob=bob, note_pk=note_pk)
+    return SimpleNamespace(
+        alice=alice,
+        bob=bob,
+        note_pk=note_pk,
+        draft_pk=draft_pk,
+        bob_note_pk=bob_note_pk,
+    )
 
 
 @pytest.fixture
