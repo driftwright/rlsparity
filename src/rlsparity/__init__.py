@@ -3,7 +3,16 @@
 from dataclasses import dataclass
 from typing import Any
 
-__all__ = ["Principal", "Case"]
+from rlsparity.roles import BYPASS_ROLE, ENFORCED_ROLE, as_role, ensure_roles
+
+__all__ = [
+    "BYPASS_ROLE",
+    "ENFORCED_ROLE",
+    "Case",
+    "Principal",
+    "as_role",
+    "ensure_roles",
+]
 
 
 @dataclass
