@@ -31,6 +31,14 @@ class RoleMissingWriteGrant(PreconditionError):
     """The enforced role lacks the grant needed for the write under test."""
 
 
+class MissingGrants(PreconditionError):
+    """One or more grants are missing for the parity roles."""
+
+    def __init__(self, grants):
+        self.grants = list(grants)
+        super().__init__("\n".join(grant.sql for grant in self.grants))
+
+
 class PolicyUsesDatabaseUser(PreconditionError):
     """A policy depends on the database user, which rlsparity cannot reproduce."""
 

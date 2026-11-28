@@ -11,8 +11,10 @@ from rlsparity.compare import (
     compare_ids,
     compare_write,
 )
+from rlsparity.grants import Grant
 from rlsparity.plugin import ParityFailure
 from rlsparity.preconditions import (
+    MissingGrants,
     NegativeControlFailed,
     PolicyUsesDatabaseUser,
     PreconditionError,
@@ -31,8 +33,10 @@ __all__ = [
     "ENFORCED_ROLE",
     "Case",
     "Finding",
+    "Grant",
     "ListCase",
     "ListFinding",
+    "MissingGrants",
     "NegativeControlFailed",
     "ParityFailure",
     "PolicyUsesDatabaseUser",
