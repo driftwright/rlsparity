@@ -319,3 +319,10 @@ def pytest_terminal_summary(terminalreporter):
 @pytest.fixture
 def rlsparity(db, client):
     return ParityChecker(client, connection, getattr(settings, "RLSPARITY", {}))
+
+
+@pytest.fixture
+def rlsparity_api(db):
+    from rlsparity.drf import api_parity_checker
+
+    return api_parity_checker(connection, getattr(settings, "RLSPARITY", {}))
