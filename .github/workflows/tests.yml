@@ -57,6 +57,4 @@ jobs:
           pip install -e ".[dev]" "Django~=${{ matrix.django-version }}.0"
 
       - name: Run the test suite
-        # conftest.py already loads rlsparity.plugin; disable the install
-        # entry point so pytest does not register the plugin twice.
-        run: python -m pytest -q -p no:rlsparity
+        run: python -m pytest -q
