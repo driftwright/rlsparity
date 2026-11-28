@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
-from django.contrib.auth.models import User
+from django.contrib.auth.models import AnonymousUser, User
 from django.db import connection
 from django.http import HttpResponse
 from django.urls import path
@@ -15,7 +15,13 @@ from rlsparity import (
     Principal,
     ensure_roles,
 )
-from rlsparity.plugin import ParityChecker, ParityFailure
+from rlsparity.compare import compare
+from rlsparity.plugin import (
+    FINDINGS,
+    ParityChecker,
+    ParityFailure,
+    pytest_terminal_summary,
+)
 
 TABLE = "rlsparity_plugin_note"
 POLICY = "rlsparity_plugin_note_owner"
@@ -36,10 +42,15 @@ def status_view(status):
     return view
 
 
+def anon_denied_view(request, pk):
+    CALLS.append(pk)
+    return HttpResponse(status=403 if request.user.is_anonymous else 200)
+
+
 urlpatterns = [
     path(f"{name}/<int:pk>/", status_view(status))
     for name, status in [("allow", 200), ("deny", 403), ("record", 200)]
-]
+] + [path("anon/<int:pk>/", anon_denied_view)]
 
 
 @pytest.fixture(autouse=True)
@@ -150,3 +161,99 @@ def test_context_error_leaves_the_transaction_usable(setup):
 
     finding = checker.check(case(Principal(setup.alice, label="alice"), "/allow/1/", 1))
     assert finding.verdict == "OK"
+
+
+def test_check_all_returns_ok_and_stricter(setup):
+    findings = setup.make(context=set_user_id).check_all(
+        [
+            case(Principal(setup.alice, label="alice"), "/allow/1/", 1),
+            case(Principal(setup.alice, label="alice"), "/deny/1/", 1),
+        ]
+    )
+    assert [finding.verdict for finding in findings] == ["OK", "STRICTER"]
+
+
+def test_check_all_continues_after_gap_and_error(setup):
+    cases = [
+        case(Principal(setup.bob, label="bob"), "/allow/1/", 1),
+        case(Principal(setup.alice, label="alice"), "/record/999/", 999),
+        case(Principal(setup.alice, label="alice"), "/allow/1/", 1),
+    ]
+    with pytest.raises(ParityFailure) as info:
+        setup.make(context=set_user_id).check_all(cases)
+
+    message = str(info.value)
+    assert "GAP" in message
+    assert "ERROR  GET /record/999/  as alice" in message
+    assert "NegativeControlFailed" in message
+    assert CALLS == [1, 1]
+
+    ((error_case, error),) = info.value.errors
+    assert error_case is cases[1]
+    assert isinstance(error, NegativeControlFailed)
+
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT current_user = session_user")
+        assert cursor.fetchone()[0] is True
+
+
+def test_check_logs_the_client_out_including_after_a_gap(setup):
+    checker = setup.make(context=set_user_id)
+    checker.check(case(Principal(setup.alice, label="alice"), "/allow/1/", 1))
+    assert "_auth_user_id" not in checker.client.session
+
+    with pytest.raises(ParityFailure):
+        checker.check(case(Principal(setup.bob, label="bob"), "/allow/1/", 1))
+    assert "_auth_user_id" not in checker.client.session
+
+
+def test_anonymous_user_principal_is_treated_as_anonymous(setup):
+    finding = setup.make(context=set_user_id).check(
+        case(Principal(AnonymousUser(), label="anon"), "/anon/1/", 1)
+    )
+    assert finding.verdict == "OK"
+    assert finding.principal == "anon"
+
+
+def test_package_exports():
+    import rlsparity
+
+    for name in (
+        "ParityFailure", "Principal", "Case", "row_visible", "visible_ids",
+        "probe_view", "probe_view_ids", "Finding", "compare",
+    ):  # fmt: skip
+        assert name in rlsparity.__all__
+        assert getattr(rlsparity, name) is not None
+
+
+class Reporter:
+    def __init__(self):
+        self.lines = []
+
+    def write_sep(self, sep, title):
+        self.lines.append(title)
+
+    def write_line(self, line):
+        self.lines.append(line)
+
+
+def test_summary_lists_counts_and_stricter_findings():
+    FINDINGS.clear()
+    FINDINGS.extend(
+        [
+            compare(True, True, url="/ok/"),
+            compare(False, True, url="/stricter/", method="GET", principal="bob"),
+            compare(True, False, url="/gap/", method="GET", principal="bob"),
+        ]
+    )
+    reporter = Reporter()
+    pytest_terminal_summary(reporter)
+
+    assert reporter.lines[0] == "rlsparity"
+    assert reporter.lines[1] == "3 cases checked: 1 gap, 1 stricter, 1 ok"
+    assert any("STRICTER" in line for line in reporter.lines[2:])
+
+    FINDINGS.clear()
+    empty = Reporter()
+    pytest_terminal_summary(empty)
+    assert empty.lines == []
