@@ -43,13 +43,17 @@ class Finding:
     pk: Any = None
 
     @property
-    def fails_test(self) -> bool:
+    def is_failure(self) -> bool:
         """Only a GAP is a test failure; STRICTER and OK are not."""
         return self.verdict == GAP
 
-    @property
-    def is_failure(self) -> bool:
-        return self.fails_test
+    def __post_init__(self):
+        expected = verdict(self.view_allowed, self.row_visible)
+        if self.verdict != expected:
+            raise ValueError(
+                f"inconsistent verdict {self.verdict!r}: view_allowed="
+                f"{self.view_allowed!r}, row_visible={self.row_visible!r} imply {expected!r}"
+            )
 
     @property
     def message(self) -> str:

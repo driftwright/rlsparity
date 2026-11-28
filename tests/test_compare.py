@@ -24,7 +24,6 @@ def test_verdict_table(view_allowed, row_visible, expected, fails):
         principal="bob",
     )
     assert finding.verdict == expected
-    assert finding.fails_test is fails
     assert finding.is_failure is fails
 
 
@@ -77,7 +76,7 @@ def test_ok_cells_pass_without_a_failure_message(view_allowed, row_visible):
     )
 
     assert finding.verdict == OK
-    assert not finding.fails_test
+    assert not finding.is_failure
     assert finding.message == ""
 
 
@@ -91,7 +90,12 @@ def test_finding_keeps_optional_case_context_and_formats_without_a_status():
 
     assert finding.method is None
     assert finding.view_status is None
-    assert finding.fails_test is True
+    assert finding.is_failure is True
     assert "GAP" in finding.message
     assert "/photos/12/" in finding.message
     assert "view allowed the request" in finding.message
+
+
+def test_finding_rejects_a_verdict_that_contradicts_the_table():
+    with pytest.raises(ValueError, match="GAP"):
+        Finding(verdict=GAP, view_allowed=False, row_visible=False, url="/x/")
