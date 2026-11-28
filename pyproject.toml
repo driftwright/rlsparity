@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "rlsparity"
-version = "0.0.1"
+version = "0.1.0"
 description = "Pytest plugin that checks Django views against PostgreSQL row-level security: finds endpoints that would leak rows if RLS were off."
 readme = "README.md"
 license = { text = "MIT" }
@@ -12,7 +12,7 @@ requires-python = ">=3.10"
 authors = [{ name = "driftwright" }]
 keywords = ["django", "postgresql", "row-level-security", "rls", "pytest", "authorization"]
 classifiers = [
-    "Development Status :: 1 - Planning",
+    "Development Status :: 3 - Alpha",
     "Framework :: Django",
     "Framework :: Pytest",
     "License :: OSI Approved :: MIT License",
