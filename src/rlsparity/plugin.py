@@ -7,6 +7,7 @@ from django.conf import settings
 from django.db import connection, transaction
 
 from rlsparity.compare import GAP, OK, STRICTER, compare, compare_ids, compare_write
+from rlsparity.grants import missing_grants
 from rlsparity.labels import principal_label
 from rlsparity.preconditions import check_preconditions, check_write_privilege
 from rlsparity.probes import (
@@ -104,6 +105,13 @@ class ParityChecker:
         self.client = client
         self.connection = connection
         self.config = config
+
+    def missing_grants(self, cases, extra_tables=()):
+        """Return the grants the parity roles still need for these cases.
+
+        Uses the checker's connection and executes nothing.
+        """
+        return missing_grants(self.connection, cases, extra_tables=extra_tables)
 
     def check(self, case):
         """Check one case, return its finding, and raise ParityFailure on a GAP.
