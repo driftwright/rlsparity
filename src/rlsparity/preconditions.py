@@ -229,8 +229,9 @@ def _check_row_security_active(connection, table, info):
         raise RLSNotActive(
             f"row_security_active({table!r}) is {active!r} for role {ENFORCED_ROLE!r} "
             "even though row-level security is enabled; check the role attributes "
-            "(a superuser or BYPASSRLS role bypasses RLS) and whether the role owns "
-            "the table without FORCE ROW LEVEL SECURITY."
+            "(a superuser or BYPASSRLS role bypasses RLS), whether the role owns "
+            "the table, and whether the role is a member of the table owner, "
+            "without FORCE ROW LEVEL SECURITY."
         )
 
     raise RLSNotActive(

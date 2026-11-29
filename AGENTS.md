@@ -168,3 +168,24 @@ Each of these is raised before the view is probed, so a fix is usually a setup c
 - **Pagination without `next_url` checks page one only.** Pass `next_url=drf_next_url`, or your own callable, so later pages are read.
 - **`values` in `WriteCase` must match what the view really writes.** If they differ, the policy is asked about the declared write, not the real one.
 - **Only declared cases are checked.** An empty run proves nothing.
+
+## Setups in real projects
+
+Full examples are in the README sections named below.
+
+- **Test connection is not a superuser.** `ensure_roles` needs a superuser. Use a
+  second superuser connection once per session, then grant both parity roles to the
+  app role. See "A test connection that is not a superuser".
+- **Reuse real privileges.** `GRANT <app_role> TO rlsparity_enforced,
+  rlsparity_bypass` makes the parity roles inherit the app's table privileges.
+  Roles inherit privileges but not `SUPERUSER` or `BYPASSRLS`. A member of the
+  table owner also bypasses RLS (`RLSNotActive`): grant a role that does not own
+  the tables, or use `FORCE ROW LEVEL SECURITY`. See "Real application privileges".
+- **Search and filter views.** A view that filters more strictly than the policy
+  reports STRICTER for the rows its filter hides. That is not a failure and the exit
+  code is unchanged. Check a filter-free URL. See "Search and filter views".
+- **Several databases.** `ParityChecker(client, connections["other"], settings.RLSPARITY)`.
+  The shipped fixtures use the default alias only.
+- **Parallel workers.** Roles are cluster-wide. Create them once in a committed
+  session fixture so per-test `ensure_roles` calls are read-only, or group the parity
+  tests on one worker (`xdist_group`). See "Settings and roles" in the README.
