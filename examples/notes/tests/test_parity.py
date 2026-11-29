@@ -3,7 +3,7 @@
 import pytest
 
 from notes.models import Note
-from rlsparity import Case, ListCase, ParityFailure, Principal
+from rlsparity import Case, ListCase, ParityFailure, Principal, case_matrix
 
 
 def test_leaky_detail_is_a_gap(notes_setup, checked):
@@ -35,6 +35,40 @@ def test_correct_detail_matches_the_policy(notes_setup, checked):
     )
 
     assert finding.verdict == "OK"
+
+
+def test_leaky_detail_leaks_between_both_principals(notes_setup, checked):
+    principals = [
+        Principal(notes_setup.alice, label="alice"),
+        Principal(notes_setup.bob, label="bob"),
+    ]
+    pks = [notes_setup.alice_note.pk, notes_setup.bob_note.pk]
+    cases = case_matrix(principals, model=Note, pks=pks, url="/notes/{pk}/leaky/")
+
+    with pytest.raises(ParityFailure) as info:
+        checked.check_all(cases)
+
+    assert len(info.value.findings) == 2
+    assert {(finding.principal, finding.pk) for finding in info.value.findings} == {
+        ("alice", notes_setup.bob_note.pk),
+        ("bob", notes_setup.alice_note.pk),
+    }
+
+
+def test_correct_detail_matches_the_policy_for_both_principals(notes_setup, checked):
+    principals = [
+        Principal(notes_setup.alice, label="alice"),
+        Principal(notes_setup.bob, label="bob"),
+    ]
+    pks = [notes_setup.alice_note.pk, notes_setup.bob_note.pk]
+    cases = case_matrix(principals, model=Note, pks=pks, url="/notes/{pk}/correct/")
+
+    findings = checked.check_all(cases)
+
+    assert len(findings) == 4
+    assert all(not finding.is_failure for finding in findings)
+    assert sum(finding.view_allowed for finding in findings) == 2
+    assert sum(finding.row_visible for finding in findings) == 2
 
 
 def test_leaky_list_is_a_gap(notes_setup, checked):
