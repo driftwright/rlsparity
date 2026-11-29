@@ -260,6 +260,26 @@ def write_case(principal, url, *, pk=None, values=None, method="POST", data=None
     )
 
 
+def _run_collecting_queries(call):
+    """Run ``call`` and return its result plus every SQL string it executed."""
+    queries = []
+
+    def wrapper(execute, query, params, many, context):
+        queries.append(str(query))
+        return execute(query, params, many, context)
+
+    with connection.execute_wrapper(wrapper):
+        result = call()
+    return result, queries
+
+
+def _catalog_counts(queries):
+    return tuple(
+        sum(marker in query for query in queries)
+        for marker in ("pg_roles", "pg_class", "pg_policy")
+    )
+
+
 def test_gap_raises_with_message(setup):
     with pytest.raises(ParityFailure) as info:
         setup.make(context=set_user_id).check(
@@ -912,6 +932,55 @@ def test_check_all_mixes_row_list_and_write_cases(setup):
         None,
         "update",
     ]
+
+
+def test_check_all_runs_table_preconditions_once_per_table(setup):
+    cases = [
+        case(Principal(setup.alice, label="alice"), "/allow/1/", 1),
+        case(Principal(setup.alice, label="alice"), "/allow/1/", 1),
+        case(Principal(setup.alice, label="alice"), "/allow/1/", 1),
+    ]
+    checker = setup.make(context=set_user_id)
+    findings, queries = _run_collecting_queries(lambda: checker.check_all(cases))
+
+    assert _catalog_counts(queries) == (1, 1, 1)
+
+    separate = [setup.make(context=set_user_id).check(checked_case) for checked_case in cases]
+    assert findings == separate
+
+
+@pytest.mark.parametrize(
+    "checked_case",
+    [
+        case(Principal(None, label="anon"), "/allow/1/", 1),
+        list_case(Principal(None, label="anon"), "/list/own/"),
+    ],
+)
+def test_check_all_reports_a_table_precondition_failure_for_every_case(setup, checked_case):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL("ALTER TABLE {} DISABLE ROW LEVEL SECURITY").format(sql.Identifier(TABLE))
+        )
+
+    cases = [checked_case, checked_case, checked_case]
+    with pytest.raises(ParityFailure) as info:
+        setup.make(context=set_user_id).check_all(cases)
+
+    assert info.value.findings == []
+    assert [error_case for error_case, _ in info.value.errors] == cases
+    assert [type(error) for _, error in info.value.errors] == [RLSNotActive] * 3
+
+
+def test_separate_checks_each_run_table_preconditions(setup):
+    checker = setup.make(context=set_user_id)
+    checked_case = case(Principal(setup.alice, label="alice"), "/allow/1/", 1)
+
+    def run():
+        checker.check(checked_case)
+        checker.check(checked_case)
+
+    _, queries = _run_collecting_queries(run)
+    assert _catalog_counts(queries) == (2, 2, 2)
 
 
 def test_write_case_logs_the_client_out(setup):

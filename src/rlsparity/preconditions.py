@@ -82,8 +82,20 @@ def check_preconditions(
 
     With no ``pk`` only the table-level checks run, for list cases.
     """
+    if pk is None:
+        single_pk_column(model._meta)
+    check_table_preconditions(connection, model)
+    if pk is not None:
+        check_row_precondition(connection, model, pk, context=context, user=user)
+
+
+def check_table_preconditions(connection: Any, model: Any) -> None:
+    """Return None when the table-level preconditions hold.
+
+    These checks depend only on the table and the parity roles, so a
+    ``check_all`` run can do them once per table.
+    """
     table = model._meta.db_table
-    pk_column = single_pk_column(model._meta)
 
     _check_role_attributes(connection)
     table_info = _fetch_table_info(connection, table)
@@ -95,10 +107,23 @@ def check_preconditions(
         _check_can_select(connection, ENFORCED_ROLE, table)
         _check_row_security_active(connection, table, table_info)
 
-    with as_role(connection, BYPASS_ROLE, context=context, user=user):
+    with as_role(connection, BYPASS_ROLE):
         _check_can_select(connection, BYPASS_ROLE, table)
-        if pk is not None:
-            _check_row_visible(connection, table, pk_column, pk)
+
+
+def check_row_precondition(
+    connection: Any,
+    model: Any,
+    pk: Any,
+    context: Any = None,
+    user: Any = None,
+) -> None:
+    """Raise NegativeControlFailed when the bypass role cannot see the row."""
+    table = model._meta.db_table
+    pk_column = single_pk_column(model._meta)
+
+    with as_role(connection, BYPASS_ROLE, context=context, user=user):
+        _check_row_visible(connection, table, pk_column, pk)
 
 
 def check_write_privilege(connection: Any, model: Any, operation: str) -> None:
