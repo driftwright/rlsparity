@@ -6,6 +6,7 @@ from django.db import connection
 from psycopg import sql
 
 from rlsparity import (
+    BYPASS_ROLE,
     ENFORCED_ROLE,
     NegativeControlFailed,
     PolicyUsesDatabaseUser,
@@ -77,6 +78,64 @@ def test_enforced_role_owning_table_raises(notes):
 
     with pytest.raises(RoleOwnsTable, match="owns"):
         check_preconditions(connection, notes, 1)
+
+
+def test_enforced_role_owning_a_forced_table_passes(roles):
+    table = "rlsparity_forced_note"
+    model = SimpleNamespace(_meta=SimpleNamespace(db_table=table, pk=SimpleNamespace(column="id")))
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL(
+                "CREATE TABLE {table} (id integer PRIMARY KEY, owner_id integer);"
+                "ALTER TABLE {table} OWNER TO {enforced};"
+                "ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;"
+                "ALTER TABLE {table} FORCE ROW LEVEL SECURITY;"
+                "CREATE POLICY allow_all ON {table} FOR SELECT USING (true);"
+                "GRANT SELECT ON {table} TO {bypass};"
+                "INSERT INTO {table} (id, owner_id) VALUES (1, 1)"
+            ).format(
+                table=sql.Identifier(table),
+                enforced=sql.Identifier(ENFORCED_ROLE),
+                bypass=sql.Identifier(BYPASS_ROLE),
+            )
+        )
+
+    assert check_preconditions(connection, model, 1) is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "table", "statement"),
+    [
+        ("view", "rlsparity_note_view", "CREATE VIEW {table} AS SELECT * FROM {base}"),
+        (
+            "materialized view",
+            "rlsparity_note_matview",
+            "CREATE MATERIALIZED VIEW {table} AS SELECT * FROM {base}",
+        ),
+    ],
+)
+def test_relation_that_is_not_a_table_raises_underlying_table_error(roles, kind, table, statement):
+    base = "rlsparity_view_base"
+    model = SimpleNamespace(_meta=SimpleNamespace(db_table=table, pk=SimpleNamespace(column="id")))
+    with connection.cursor() as cursor:
+        cursor.execute(f"CREATE TABLE {base} (id integer PRIMARY KEY, owner_id integer)")
+        cursor.execute(statement.format(table=table, base=base))
+
+    with pytest.raises(PreconditionError, match="underlying table") as info:
+        check_preconditions(connection, model, 1)
+
+    assert kind in str(info.value)
+    assert "ENABLE ROW LEVEL SECURITY" not in str(info.value)
+
+
+def test_rls_enabled_but_inactive_points_at_role_attributes(notes):
+    with connection.cursor() as cursor:
+        cursor.execute(sql.SQL("ALTER ROLE {} SUPERUSER").format(sql.Identifier(ENFORCED_ROLE)))
+
+    with pytest.raises(RLSNotActive, match="BYPASSRLS") as info:
+        check_preconditions(connection, notes, 1)
+
+    assert "ENABLE ROW LEVEL SECURITY" not in str(info.value)
 
 
 def test_missing_row_fails_the_negative_control(notes):

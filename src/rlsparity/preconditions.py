@@ -1,6 +1,7 @@
 """Precondition checks for RLS parity comparisons."""
 
 import re
+from typing import NamedTuple
 
 from psycopg import sql
 
@@ -53,6 +54,15 @@ _WRITE_PRIVILEGES = {
     "update": "UPDATE",
     "delete": "DELETE",
 }
+_TABLE_KINDS = frozenset({"r", "p"})
+_RELATION_KINDS = {"v": "view", "m": "materialized view", "f": "foreign table"}
+
+
+class _TableInfo(NamedTuple):
+    owner: str
+    relkind: str
+    row_security: bool
+    force_row_security: bool
 
 
 def _unquoted(expression):
@@ -69,11 +79,13 @@ def check_preconditions(connection, model, pk=None, context=None, user=None):
     pk_column = model._meta.pk.column
 
     _check_role_attributes(connection)
-    _check_role_owns_nothing(connection, table)
+    table_info = _fetch_table_info(connection, table)
+    _check_is_table(table, table_info)
+    _check_role_owns_nothing(table, table_info)
     _check_policies_use_session_settings(connection, table)
 
     with as_role(connection, ENFORCED_ROLE):
-        _check_row_security_active(connection, table)
+        _check_row_security_active(connection, table, table_info)
 
     with as_role(connection, BYPASS_ROLE, context=context, user=user):
         _check_bypass_can_select(connection, table)
@@ -133,10 +145,11 @@ def _check_role_attributes(connection):
         )
 
 
-def _check_role_owns_nothing(connection, table):
+def _fetch_table_info(connection, table):
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT pg_get_userbyid(c.relowner) FROM pg_class c WHERE c.oid = to_regclass(%s)",
+            "SELECT pg_get_userbyid(c.relowner), c.relkind, c.relrowsecurity, "
+            "c.relforcerowsecurity FROM pg_class c WHERE c.oid = to_regclass(%s)",
             [quoted_table(table)],
         )
         row = cursor.fetchone()
@@ -144,11 +157,29 @@ def _check_role_owns_nothing(connection, table):
     if row is None:
         raise PreconditionError(f"table {table!r} does not exist; create it before checking.")
 
-    if row[0] == ENFORCED_ROLE:
-        raise RoleOwnsTable(
-            f"role {ENFORCED_ROLE!r} owns table {table!r}, so RLS is not enforced for it; "
-            f"run ALTER TABLE {table_hint(table)} OWNER TO <another role>."
-        )
+    return _TableInfo(*row)
+
+
+def _check_is_table(table, info):
+    if info.relkind in _TABLE_KINDS:
+        return
+
+    kind = _RELATION_KINDS.get(info.relkind, "relation")
+    raise PreconditionError(
+        f"model table {table!r} is a {kind}; row-level security is defined on the "
+        "underlying table, so point Case.model at the table that holds the rows."
+    )
+
+
+def _check_role_owns_nothing(table, info):
+    if info.owner != ENFORCED_ROLE or info.force_row_security:
+        return
+
+    raise RoleOwnsTable(
+        f"role {ENFORCED_ROLE!r} owns table {table!r} and FORCE ROW LEVEL SECURITY is "
+        f"off, so RLS is not enforced for it; run ALTER TABLE {table_hint(table)} "
+        "OWNER TO <another role>, or turn on FORCE ROW LEVEL SECURITY."
+    )
 
 
 def _check_policies_use_session_settings(connection, table):
@@ -174,16 +205,26 @@ def _check_policies_use_session_settings(connection, table):
                 )
 
 
-def _check_row_security_active(connection, table):
+def _check_row_security_active(connection, table, info):
     with connection.cursor() as cursor:
         cursor.execute("SELECT row_security_active(to_regclass(%s))", [quoted_table(table)])
         active = cursor.fetchone()[0]
 
-    if active is not True:
+    if active is True:
+        return
+
+    if info.row_security:
         raise RLSNotActive(
-            f"row_security_active({table!r}) is {active!r} for role {ENFORCED_ROLE!r}; "
-            f"run ALTER TABLE {table_hint(table)} ENABLE ROW LEVEL SECURITY."
+            f"row_security_active({table!r}) is {active!r} for role {ENFORCED_ROLE!r} "
+            "even though row-level security is enabled; check the role attributes "
+            "(a superuser or BYPASSRLS role bypasses RLS) and whether the role owns "
+            "the table without FORCE ROW LEVEL SECURITY."
         )
+
+    raise RLSNotActive(
+        f"row_security_active({table!r}) is {active!r} for role {ENFORCED_ROLE!r}; "
+        f"run ALTER TABLE {table_hint(table)} ENABLE ROW LEVEL SECURITY."
+    )
 
 
 def _check_bypass_can_select(connection, table):

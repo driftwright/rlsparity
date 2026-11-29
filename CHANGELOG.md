@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A table owned by the enforced role now passes the preconditions when it has
+  `FORCE ROW LEVEL SECURITY`; without FORCE the error names both fixes.
+- Models that point at a view or materialized view now raise a clear error that
+  RLS belongs on the underlying table, instead of an impossible `ALTER TABLE`
+  hint.
+- When RLS is enabled but not active for the enforced role, the error points at
+  the role attributes or the table owner rather than suggesting `ENABLE ROW
+  LEVEL SECURITY`.
 - Schema-qualified, Django-quoted and mixed-case `db_table` names now work in
   the policy probes and precondition checks, including the SQL in fix hints.
 - Schema-qualified, Django-quoted and mixed-case `db_table` names now produce
