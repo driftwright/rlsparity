@@ -1,8 +1,8 @@
 """Parity checks for the multi-tenant notes example."""
 
 import pytest
-from notes.models import Note
 
+from notes.models import Note
 from rlsparity import Case, ListCase, ParityFailure, Principal
 
 
