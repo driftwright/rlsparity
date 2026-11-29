@@ -1,6 +1,6 @@
 # rlsparity
 
-> **Status: early alpha (0.2.0).** The library works and is on
+> **Status: early alpha (0.2.1).** The library works and is on
 > [PyPI](https://pypi.org/project/rlsparity/), but this is not a 1.0: the API may
 > still change. See
 > [CHANGELOG.md](CHANGELOG.md) for release notes.
