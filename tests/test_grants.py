@@ -274,6 +274,14 @@ def test_operation_override_beats_the_method(grants):
     ]
 
 
+def test_insert_case_with_composite_pk_raises_a_precondition_error(grants):
+    model = SimpleNamespace(_meta=SimpleNamespace(db_table=NOTE, pk=SimpleNamespace(column=None)))
+    case = anonymous_write(model, "POST", values={"owner_id": 7})
+
+    with pytest.raises(PreconditionError, match="composite primary key"):
+        missing_grants(connection, [case])
+
+
 def test_insert_without_a_sequence_is_skipped(grants):
     case = anonymous_write(grants.plain, "POST", values={"owner_id": 7})
     result = missing_grants(connection, [case])

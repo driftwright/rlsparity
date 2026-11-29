@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from django.contrib.auth import get_user_model
 from psycopg import sql
 
-from rlsparity.identifiers import quoted_table, table_parts
+from rlsparity.identifiers import quoted_table, single_pk_column, table_parts
 from rlsparity.preconditions import MissingGrants
 from rlsparity.roles import BYPASS_ROLE, ENFORCED_ROLE, ensure_roles
 
@@ -100,7 +100,7 @@ def _required_grants(connection, cases, extra_tables):
             operation = _operation(case)
             privileges.append(_WRITE_PRIVILEGES[operation])
             if operation == "insert":
-                sequence = _serial_sequence(connection, table, case.model._meta.pk.column)
+                sequence = _serial_sequence(connection, table, single_pk_column(case.model._meta))
                 if sequence is not None:
                     add("USAGE", "sequence", sequence)
         for privilege in privileges:
