@@ -46,6 +46,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   valid `GRANT` SQL, and grant checks look tables and sequences up without a
   catalog error.
 
+### Documentation
+
+- The README covers a non-superuser test connection and granting real
+  application privileges to the parity roles.
+- The README covers STRICTER findings from search and filter views.
+- The `RLSNotActive` message now names membership of the table owner as a cause.
+
 ## [0.2.0] - 2026-11-29
 
 ### Added

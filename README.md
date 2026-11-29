@@ -190,6 +190,112 @@ user model table when a case has a logged-in principal, and `extra_tables`. A
 view that reads another table needs that table in `extra_tables`. The manual
 GRANT block above still works when you need it.
 
+### A test connection that is not a superuser
+
+Real projects often connect their tests as the application role, so the app's
+tests exercise RLS. `ensure_roles` needs a superuser to create the roles, so that
+connection cannot call it. Use a second superuser connection to the same test
+database once per session, in autocommit, and grant the parity roles to the app:
+
+```python
+DATABASES["admin"] = {
+    **DATABASES["default"],
+    "USER": "postgres",       # a superuser; set its PASSWORD too if it needs one
+    "PASSWORD": "...",
+    "TEST": {"MIRROR": "default"},
+}
+```
+
+```python
+# conftest.py
+import pytest
+from django.db import connections
+from rlsparity import BYPASS_ROLE, ENFORCED_ROLE, ensure_roles
+
+
+@pytest.fixture(scope="session")
+def rls_roles(django_db_setup, django_db_blocker):
+    # pytest-django blocks database access outside tests; open it for setup.
+    with django_db_blocker.unblock():
+        admin = connections["admin"]
+        ensure_roles(admin)
+        with admin.cursor() as cursor:
+            cursor.execute(f"GRANT {ENFORCED_ROLE}, {BYPASS_ROLE} TO notes_app")
+            cursor.execute(
+                f"GRANT USAGE ON SCHEMA public TO {ENFORCED_ROLE}, {BYPASS_ROLE}"
+            )
+            cursor.execute(f"GRANT SELECT ON notes_note TO {ENFORCED_ROLE}")
+            cursor.execute(
+                f"GRANT SELECT ON notes_note, auth_user TO {BYPASS_ROLE}"
+            )
+    yield
+    # Close the admin connection, or dropping the test database fails with
+    # "being accessed by other users".
+    with django_db_blocker.unblock():
+        connections["admin"].close()
+```
+
+The `TEST` mirror makes `admin` use the `default` test database. A plain
+`psycopg.connect(...)` works too. The fixture runs outside `django_db`, so its
+writes commit. Request `rls_roles` from your parity tests, or set
+`autouse=True`. The normal `rlsparity` fixtures then work on the application
+connection.
+
+To build the checker without the shipped fixture:
+
+```python
+import pytest
+from django.conf import settings
+from django.db import connection
+from rlsparity import ParityChecker
+
+
+@pytest.fixture
+def checker(db, client):
+    return ParityChecker(client, connection, settings.RLSPARITY)
+```
+
+Without pytest-django's `db` fixture, wrap each check in `transaction.atomic()`;
+`SET LOCAL ROLE` needs an open transaction.
+
+The roles persist in the cluster after the session, which is harmless: the next
+run converges them. To remove them from a throwaway cluster, revoke their grants
+first. `DROP ROLE` fails while grants in the database still depend on the role:
+
+```python
+with django_db_blocker.unblock():
+    with connections["admin"].cursor() as cursor:
+        cursor.execute(f"DROP OWNED BY {ENFORCED_ROLE}, {BYPASS_ROLE}")
+        cursor.execute(f"DROP ROLE IF EXISTS {ENFORCED_ROLE}, {BYPASS_ROLE}")
+```
+
+Put it in the fixture above, before `close()`. `DROP OWNED` only touches the
+database the connection uses, so repeat it for any other database you granted in.
+
+### Real application privileges
+
+Instead of listing table grants by hand, grant the application role to both
+parity roles. They inherit the privileges your migrations already gave it:
+
+```python
+@pytest.fixture
+def rls_roles(db):
+    ensure_roles(connection)
+    with connection.cursor() as cursor:
+        cursor.execute("GRANT notes_app TO rlsparity_enforced, rlsparity_bypass")
+```
+
+This uses a superuser test connection. A role inherits table privileges from the
+roles granted to it, but not `SUPERUSER` or `BYPASSRLS`, so the enforced role
+stays enforced. If the granted role owns the table, its members count as the
+owner and RLS is not applied to them (`row_security_active` is false). Grant a
+runtime role that does not own the tables, or use `FORCE ROW LEVEL SECURITY`.
+This shows up as an `RLSNotActive` error that names the owner membership.
+
+Do not grant the same two roles in both directions: PostgreSQL rejects a
+membership loop. Use this direction with a superuser test connection, and the
+application-role direction above for a non-superuser one.
+
 Policies must key on a session setting that your `context` callable applies. It
 is called as `context(cursor, user)` after switching to each role, and `user` is
 `None` for an anonymous principal:
@@ -392,6 +498,24 @@ fail:
 STRICTER  GET /notes/partial/  as alice
           view returned 200 with RLS bypassed; policy allows omitted ids [2] to alice under RLS
 ```
+
+### Search and filter views
+
+A search or list view that filters more strictly than the policy (a text query,
+a status filter, a tenant filter) hides rows the policy allows. Those rows are
+STRICTER findings. They do not fail and do not change the exit code, but they
+add noise to the summary.
+
+Scope the case to the URL that returns everything the policy allows. Use no
+search text, every status, and one case per filter-free URL:
+
+```python
+ListCase(principal=Principal(bob, label="bob"), url="/notes/?status=all",
+         model=Note, ids="results.*.id")
+```
+
+If you only care about one property, point the case at a narrower model or
+table. STRICTER alone is not a failure; the exit code is unchanged.
 
 A denied response gives an empty set of view ids. If the policy also allows
 nothing, the case is OK. `check_all` accepts `Case`, `ListCase` and `WriteCase`
