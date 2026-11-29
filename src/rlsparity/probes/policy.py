@@ -1,5 +1,8 @@
 """Ask PostgreSQL whether rows are visible or writable under the enforced role."""
 
+from collections.abc import Callable
+from typing import Any
+
 from django.db import ProgrammingError, transaction
 from psycopg import errors, sql
 
@@ -7,7 +10,14 @@ from rlsparity.identifiers import single_pk_column, table_parts
 from rlsparity.roles import ENFORCED_ROLE, as_role
 
 
-def row_visible(model, pk, principal, *, connection, context=None):
+def row_visible(
+    model: Any,
+    pk: Any,
+    principal: Any,
+    *,
+    connection: Any,
+    context: Callable[[Any, Any], Any] | None = None,
+) -> bool:
     """Return whether the row with ``pk`` is visible to ``principal`` under RLS.
 
     The query runs as :data:`rlsparity.roles.ENFORCED_ROLE`; ``context`` is
@@ -26,7 +36,13 @@ def row_visible(model, pk, principal, *, connection, context=None):
         return cursor.fetchone() is not None
 
 
-def visible_ids(model, principal, *, connection, context=None):
+def visible_ids(
+    model: Any,
+    principal: Any,
+    *,
+    connection: Any,
+    context: Callable[[Any, Any], Any] | None = None,
+) -> list[Any]:
     """Return the primary-key values visible to ``principal`` under RLS."""
     meta = model._meta
     query = sql.SQL("SELECT {} FROM {}").format(
@@ -40,7 +56,16 @@ def visible_ids(model, principal, *, connection, context=None):
         return [row[0] for row in cursor.fetchall()]
 
 
-def write_allowed(model, operation, pk, values, principal, *, connection, context=None):
+def write_allowed(
+    model: Any,
+    operation: str,
+    pk: Any,
+    values: Any,
+    principal: Any,
+    *,
+    connection: Any,
+    context: Callable[[Any, Any], Any] | None = None,
+) -> bool:
     """Return whether one write is allowed for ``principal`` under RLS.
 
     ``operation`` is ``"insert"``, ``"update"`` or ``"delete"``. ``values`` maps
@@ -84,7 +109,7 @@ def write_allowed(model, operation, pk, values, principal, *, connection, contex
     return allowed
 
 
-def _write_statement(model, operation, pk, values):
+def _write_statement(model: Any, operation: str, pk: Any, values: Any) -> tuple[Any, list[Any]]:
     meta = model._meta
     table = sql.Identifier(*table_parts(meta.db_table))
     pk_column = single_pk_column(meta)
@@ -112,7 +137,7 @@ def _write_statement(model, operation, pk, values):
     return query, [pk]
 
 
-def _is_rls_violation(error):
+def _is_rls_violation(error: Exception) -> bool:
     """Return whether ``error`` is a row-level security policy violation."""
     cause = error.__cause__ if error.__cause__ is not None else error
     return isinstance(cause, errors.InsufficientPrivilege) and "row-level security policy" in str(

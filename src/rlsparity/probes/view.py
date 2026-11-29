@@ -1,5 +1,7 @@
 """Ask a Django view what it allows a principal under the bypass role."""
 
+from collections.abc import Callable, Iterable
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import Any
 
@@ -31,17 +33,17 @@ class ViewIdsOutcome(ViewOutcome):
 
 
 def probe_view(
-    client,
-    connection,
-    principal,
-    url,
+    client: Any,
+    connection: Any,
+    principal: Any,
+    url: str,
     *,
-    method="GET",
-    data=None,
-    context=None,
-    allowed_statuses=DEFAULT_ALLOWED_STATUSES,
-    denied_statuses=DEFAULT_DENIED_STATUSES,
-):
+    method: str = "GET",
+    data: Any = None,
+    context: Callable[[Any, Any], Any] | None = None,
+    allowed_statuses: AbstractSet[int] = DEFAULT_ALLOWED_STATUSES,
+    denied_statuses: AbstractSet[int] = DEFAULT_DENIED_STATUSES,
+) -> ViewOutcome:
     """Request ``url`` as ``principal`` under the bypass role and classify it.
 
     ``principal.user`` must be a saved Django user when not ``None``; ``None`` is
@@ -88,19 +90,19 @@ def probe_view(
 
 
 def probe_view_ids(
-    client,
-    connection,
-    principal,
-    url,
+    client: Any,
+    connection: Any,
+    principal: Any,
+    url: str,
     *,
-    method="GET",
-    data=None,
-    extract_ids,
-    context=None,
-    allowed_statuses=DEFAULT_ALLOWED_STATUSES,
-    denied_statuses=DEFAULT_DENIED_STATUSES,
-    next_url=None,
-):
+    method: str = "GET",
+    data: Any = None,
+    extract_ids: Callable[[Any], Iterable[Any]],
+    context: Callable[[Any, Any], Any] | None = None,
+    allowed_statuses: AbstractSet[int] = DEFAULT_ALLOWED_STATUSES,
+    denied_statuses: AbstractSet[int] = DEFAULT_DENIED_STATUSES,
+    next_url: Callable[[Any], str | None] | None = None,
+) -> ViewIdsOutcome:
     """Like :func:`probe_view`, also extracting ids from an allowed response.
 
     ``extract_ids(response)`` is called only when the response is allowed; a

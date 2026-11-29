@@ -1,6 +1,8 @@
 """Helpers for the PostgreSQL roles used by RLS parity checks."""
 
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from typing import Any
 
 from psycopg import sql
 
@@ -19,7 +21,7 @@ _REQUIRED_ATTRIBUTES = {
 }
 
 
-def _role_state(connection):
+def _role_state(connection: Any) -> tuple[dict[str, tuple[Any, ...]], set[str]]:
     """Read the required roles and the current user's direct memberships."""
     roles = list(_ROLE_ATTRIBUTES)
     with connection.cursor() as cursor:
@@ -44,7 +46,7 @@ def _role_state(connection):
     return existing, memberships
 
 
-def _create_role(connection, role):
+def _create_role(connection: Any, role: str) -> None:
     """Create ``role``, tolerating a concurrent CREATE ROLE for the same name."""
     create = sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(role))
     body = sql.SQL("BEGIN {}; EXCEPTION WHEN duplicate_object THEN NULL; END").format(create)
@@ -52,7 +54,7 @@ def _create_role(connection, role):
         cursor.execute(sql.SQL("DO {}").format(sql.Literal(body.as_string(None))))
 
 
-def ensure_roles(connection):
+def ensure_roles(connection: Any) -> None:
     """Create and converge the RLS parity roles, granting both to current_user.
 
     ``connection`` is a Django/psycopg connection, with or without an open
@@ -96,7 +98,12 @@ def ensure_roles(connection):
 
 
 @contextmanager
-def as_role(connection, role, context=None, user=None):
+def as_role(
+    connection: Any,
+    role: str,
+    context: Callable[[Any, Any], Any] | None = None,
+    user: Any = None,
+) -> Iterator[Any]:
     """Temporarily become ``role`` for one transaction block.
 
     Contract:
