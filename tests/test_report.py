@@ -8,7 +8,13 @@ from django.contrib.auth.models import AnonymousUser
 from rlsparity import SCHEMA_VERSION, Grant, Principal, build_report, write_report
 from rlsparity.compare import compare, compare_ids, compare_write
 from rlsparity.grants import order_grants
-from rlsparity.plugin import _error_message
+from rlsparity.plugin import (
+    FINDINGS,
+    RECORDS,
+    _error_message,
+    pytest_terminal_summary,
+)
+from rlsparity.report import summary_table
 
 GAP_MESSAGE = (
     "GAP  GET /a/1/  as bob\n"
@@ -339,6 +345,105 @@ def test_an_anonymous_principal_keeps_its_label_in_an_error():
 
     assert labelled_dict["principal"] == "anon"
     assert unlabelled_dict["principal"] == "anonymous"
+
+
+def test_summary_table_renders_and_aligns_rows():
+    gap = compare(
+        True, False, url="/notes/1/", principal="bob", method="GET",
+        view_status=200, model="notes.Note", pk=1,
+    )  # fmt: skip
+    stricter = compare_ids(
+        [1], [1, 2], url="/notes/", principal="alice", method="GET",
+        view_status=200, model="notes.Note",
+    )  # fmt: skip
+
+    assert summary_table([gap, stricter]) == [
+        "RESULT    KIND    METHOD  URL        PRINCIPAL  VIEW           POLICY",
+        "GAP       detail  GET     /notes/1/  bob        allowed (200)  hidden",
+        "STRICTER  list    GET     /notes/    alice      1 id           2 ids",
+    ]
+
+
+def test_summary_table_uses_the_right_id_word():
+    cases = [([1], [1], "1 id  1 id"), ([], [], "0 ids  0 ids"), ([1, 2], [1], "2 ids  1 id")]
+    for view_ids, visible_ids, expected in cases:
+        finding = compare_ids(view_ids, visible_ids, url="/notes/", principal="alice", method="GET")
+        assert summary_table([finding], include_ok=True)[1].endswith(expected)
+
+
+def test_summary_table_omits_ok_rows_unless_requested():
+    finding = compare_write(
+        True, True, url="/notes/1/", operation="update", principal="bob",
+        method="PATCH", view_status=204, model="notes.Note", pk=1,
+    )  # fmt: skip
+
+    assert summary_table([finding]) == []
+    line = summary_table([finding], include_ok=True)[1]
+    assert line.startswith("OK      write:update  PATCH   /notes/1/")
+    assert line.endswith("allowed (204)  allowed")
+
+
+def test_summary_table_renders_an_error_record():
+    case = error_case()
+    lines = summary_table([(case, RuntimeError("row 999 is not visible"))])
+    assert len(lines) == 2
+    assert lines[1].split() == ["ERROR", "detail", "GET", "/notes/999/", "bob", "-", "-"]
+
+
+def test_summary_table_is_empty_without_rows():
+    assert summary_table([]) == []
+    assert summary_table([compare(True, True, url="/ok/")]) == []
+
+
+def test_summary_table_truncates_long_cells():
+    url = "/" + "a" * 80
+    gap = compare(True, False, url=url, principal="bob", method="GET")
+
+    lines = summary_table([gap])
+
+    assert url[:57] + "..." in lines[1]
+    assert url not in lines[1]
+
+
+class Reporter:
+    def __init__(self):
+        self.lines = []
+
+    def write_sep(self, sep, title):
+        self.lines.append(title)
+
+    def write_line(self, line):
+        self.lines.append(line)
+
+
+def summary_lines(*findings):
+    FINDINGS.extend(findings)
+    RECORDS.extend(findings)
+    try:
+        reporter = Reporter()
+        pytest_terminal_summary(reporter)
+        return reporter.lines
+    finally:
+        FINDINGS.clear()
+        RECORDS.clear()
+
+
+def test_summary_prints_the_table_after_the_count_line():
+    lines = summary_lines(
+        compare(
+            True, False, url="/gap/", method="GET", principal="bob",
+            view_status=200, model="m.Note", pk=1,
+        )
+    )  # fmt: skip
+    assert lines[0] == "rlsparity"
+    assert lines[1] == "1 cases checked: 1 gap, 0 stricter, 0 ok, 0 errored"
+    assert lines[2].split() == ["RESULT", "KIND", "METHOD", "URL", "PRINCIPAL", "VIEW", "POLICY"]
+    assert lines[3].startswith("GAP")
+
+
+def test_summary_prints_no_table_for_only_ok_records():
+    lines = summary_lines(compare(True, True, url="/ok/"))
+    assert lines == ["rlsparity", "1 cases checked: 0 gap, 0 stricter, 1 ok, 0 errored"]
 
 
 def test_order_grants_deduplicates_and_sorts():

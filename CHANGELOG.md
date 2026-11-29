@@ -12,16 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The package now ships type information (`py.typed`) and is checked with mypy,
   which CI now runs on every pull request.
 
+### Changed
+
+- The end-of-run summary shows a table of non-OK cases, or all cases with `-v`.
+- Each role switch issues one fewer database round trip: `as_role` now checks
+  the transaction state from the Django connection instead of re-reading
+  `current_user`, which removes four statements from a detail check.
+
 ### Testing
 
 - Property-based tests cover the verdict logic (truth table, swap symmetry,
   list-versus-detail consistency, report counts).
-
-### Changed
-
-- Each role switch issues one fewer database round trip: `as_role` now checks
-  the transaction state from the Django connection instead of re-reading
-  `current_user`, which removes four statements from a detail check.
 
 ### Documentation
 

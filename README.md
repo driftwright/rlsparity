@@ -974,6 +974,18 @@ connection role so `ensure_roles` can create the two parity roles. Set
   including in the end-of-run summary, but does not fail the test.
 - A matching allow or deny is **OK**.
 
+The end-of-run summary lists the non-OK cases in a table:
+
+```
+RESULT    KIND          METHOD  URL        PRINCIPAL  VIEW           POLICY
+GAP       detail        GET     /notes/1/  bob        allowed (200)  hidden
+STRICTER  detail        GET     /notes/2/  alice      denied (403)   visible
+STRICTER  list          GET     /notes/    bob        1 id           2 ids
+ERROR     write:update  PATCH   /notes/3/  bob        -              -
+```
+
+Run pytest with `-v` to list OK cases in the table too.
+
 ### Current limits
 
 - Write checks replay one declared statement. Multi-statement writes, triggers
