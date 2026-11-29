@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The package now ships type information (`py.typed`) and is checked with mypy.
+
 ### Documentation
 
 - Add a runnable multi-tenant notes example under `examples/notes/` and a
