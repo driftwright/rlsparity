@@ -31,6 +31,7 @@ from rlsparity.probes import (
     write_allowed,
 )
 from rlsparity.report import (
+    OPERATIONS,
     Record,
     build_report,
     error_case_message,
@@ -42,7 +43,6 @@ FINDINGS: list[Finding | ListFinding | WriteFinding] = []
 ERRORS: list[tuple[Any, BaseException]] = []
 RECORDS: list[Record] = []
 MISSING_GRANTS: list[Grant] = []
-OPERATIONS = {"POST": "insert", "PUT": "update", "PATCH": "update", "DELETE": "delete"}
 
 
 def _principal(principal):

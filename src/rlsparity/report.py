@@ -93,7 +93,7 @@ def _model_label(case):
 TABLE_HEADER = ("RESULT", "KIND", "METHOD", "URL", "PRINCIPAL", "VIEW", "POLICY")
 MAX_CELL = 60
 TRUNCATED_CELL = 57
-WRITE_OPERATIONS = {"POST": "insert", "PUT": "update", "PATCH": "update", "DELETE": "delete"}
+OPERATIONS = {"POST": "insert", "PUT": "update", "PATCH": "update", "DELETE": "delete"}
 
 
 def _truncate_cell(value: str) -> str:
@@ -121,7 +121,7 @@ def _write_operation(value: object) -> str:
     operation = getattr(value, "operation", None)
     if operation:
         return str(operation)
-    return WRITE_OPERATIONS.get(_table_method(getattr(value, "method", None)), "-")
+    return OPERATIONS.get(_table_method(getattr(value, "method", None)), "-")
 
 
 def _outcome(record: Finding | ListFinding | WriteFinding) -> tuple[str, str]:
@@ -131,11 +131,15 @@ def _outcome(record: Finding | ListFinding | WriteFinding) -> tuple[str, str]:
             "allowed" if record.policy_allowed else "denied",
         )
     if isinstance(record, ListFinding):
-        return f"{len(record.view_ids)} ids", f"{len(record.visible_ids)} ids"
+        return _ids(len(record.view_ids)), _ids(len(record.visible_ids))
     return (
         _allowed(record.view_allowed, record.view_status),
         "visible" if record.row_visible else "hidden",
     )
+
+
+def _ids(count: int) -> str:
+    return f"{count} id" if count == 1 else f"{count} ids"
 
 
 def _table_cells(record: Record) -> list[str]:

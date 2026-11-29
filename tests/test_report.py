@@ -366,9 +366,25 @@ def test_summary_table_renders_a_list_stricter():
     )  # fmt: skip
 
     assert summary_table([stricter]) == [
-        "RESULT    KIND  METHOD  URL      PRINCIPAL  VIEW   POLICY",
-        "STRICTER  list  GET     /notes/  alice      1 ids  2 ids",
+        "RESULT    KIND  METHOD  URL      PRINCIPAL  VIEW  POLICY",
+        "STRICTER  list  GET     /notes/  alice      1 id  2 ids",
     ]
+
+
+def test_summary_table_uses_singular_id_for_one():
+    finding = compare_ids([1], [1], url="/notes/", principal="alice", method="GET")
+
+    lines = summary_table([finding], include_ok=True)
+
+    assert lines[1].endswith("1 id  1 id")
+
+
+def test_summary_table_uses_plural_ids_for_zero():
+    finding = compare_ids([], [], url="/notes/", principal="alice", method="GET")
+
+    lines = summary_table([finding], include_ok=True)
+
+    assert lines[1].endswith("0 ids  0 ids")
 
 
 def test_summary_table_omits_ok_rows_unless_requested():

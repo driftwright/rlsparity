@@ -980,7 +980,7 @@ The end-of-run summary lists the non-OK cases in a table:
 RESULT    KIND          METHOD  URL        PRINCIPAL  VIEW           POLICY
 GAP       detail        GET     /notes/1/  bob        allowed (200)  hidden
 STRICTER  detail        GET     /notes/2/  alice      denied (403)   visible
-STRICTER  list          GET     /notes/    bob        1 ids          2 ids
+STRICTER  list          GET     /notes/    bob        1 id           2 ids
 ERROR     write:update  PATCH   /notes/3/  bob        -              -
 ```
 
