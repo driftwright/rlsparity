@@ -18,7 +18,15 @@ DATABASES = {
         "PASSWORD": os.environ.get("RLSPARITY_DB_PASSWORD", ""),
         "HOST": os.environ.get("RLSPARITY_DB_HOST", ""),
         "PORT": os.environ.get("RLSPARITY_DB_PORT", ""),
-    }
+    },
+    "other": {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": os.environ.get("RLSPARITY_OTHER_DB_NAME", "rlsparity_test_other"),
+        "USER": os.environ.get("RLSPARITY_DB_USER", ""),
+        "PASSWORD": os.environ.get("RLSPARITY_DB_PASSWORD", ""),
+        "HOST": os.environ.get("RLSPARITY_DB_HOST", ""),
+        "PORT": os.environ.get("RLSPARITY_DB_PORT", ""),
+    },
 }
 
 DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
