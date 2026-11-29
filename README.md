@@ -47,13 +47,22 @@ pip install rlsparity pytest-django
 ```
 
 2. Clone this repository and run the example tests. The example reads the
-   `RLSPARITY_DB_*` environment variables; the
-   [example README](examples/notes/README.md) lists the values and the editable
+   `RLSPARITY_DB_*` environment variables, and the test connection must be a
+   superuser because `ensure_roles` creates the two parity roles. The exports
+   below match the Docker/CI defaults. If your server uses peer authentication
+   and already has a database named `rlsparity_test`, leave `USER`, `PASSWORD`,
+   `HOST` and `PORT` unset; set only `RLSPARITY_DB_NAME` if the name differs.
+   The [example README](examples/notes/README.md) also covers the editable
    install.
 
 ```bash
 git clone https://github.com/driftwright/rlsparity.git
 cd rlsparity/examples/notes
+export RLSPARITY_DB_NAME=rlsparity_test
+export RLSPARITY_DB_USER=postgres
+export RLSPARITY_DB_PASSWORD=postgres
+export RLSPARITY_DB_HOST=localhost
+export RLSPARITY_DB_PORT=5432
 python -m pytest -q
 ```
 

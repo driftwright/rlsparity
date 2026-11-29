@@ -20,7 +20,20 @@ pip install -e . pytest-django
 
 You need a running PostgreSQL server and a role that can create databases and
 roles. The user must be a superuser because `ensure_roles` creates the two
-parity roles. Point the example at it with these variables:
+parity roles.
+
+If your server uses peer authentication and has a database named
+`rlsparity_test`, leave `RLSPARITY_DB_USER`, `RLSPARITY_DB_PASSWORD`,
+`RLSPARITY_DB_HOST` and `RLSPARITY_DB_PORT` unset (or empty). That is the
+example's default. When the database has another name, set only
+`RLSPARITY_DB_NAME`:
+
+```bash
+export RLSPARITY_DB_NAME=your_database_name
+```
+
+For a password-authenticated server, such as a local `postgres` role or a
+Docker/CI service, set all five variables instead:
 
 ```bash
 export RLSPARITY_DB_NAME=rlsparity_test
@@ -36,8 +49,7 @@ published package over a checkout, install `rlsparity` instead of `-e .`.
 Run the four parity tests from the example directory:
 
 ```bash
-cd examples/notes
-python -m pytest -q
+cd examples/notes && python -m pytest -q
 ```
 
 Expected summary: `2 gap, 0 stricter, 2 ok`. The leaky detail and leaky list
