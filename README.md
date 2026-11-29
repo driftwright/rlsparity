@@ -35,6 +35,8 @@ policies or view code, so it works with whatever your policies and views actuall
 
 ## Usage
 
+A condensed checklist for setting up and fixing checks is in [AGENTS.md](AGENTS.md).
+
 ### Install
 
 Install `rlsparity` from PyPI, plus
