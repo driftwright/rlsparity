@@ -1,11 +1,15 @@
+import re
 import uuid
 from types import SimpleNamespace
 
 import pytest
 from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from psycopg import sql
 
 from rlsparity import BYPASS_ROLE, ENFORCED_ROLE, as_role, ensure_roles
+
+ROLE_LOOKUP = re.compile(r"\bFROM\s+pg_roles\s+WHERE\b", re.IGNORECASE)
 
 
 @pytest.fixture
@@ -14,6 +18,53 @@ def roles(db):
     # CREATE ROLE and its grants are rolled back with the test.
     ensure_roles(connection)
     return ENFORCED_ROLE, BYPASS_ROLE
+
+
+def _flatten_params(params):
+    for value in params:
+        if isinstance(value, (list, tuple, set)):
+            yield from _flatten_params(value)
+        else:
+            yield value
+
+
+def _is_role_lookup(statement, params):
+    if not isinstance(statement, str) or not ROLE_LOOKUP.search(statement) or params is None:
+        return False
+    return any(value in (ENFORCED_ROLE, BYPASS_ROLE) for value in _flatten_params(params))
+
+
+class _StaleRoleCatalogCursor:
+    """Hide existing roles, as if another session committed just after the read."""
+
+    def __init__(self, cursor):
+        self._cursor = cursor
+
+    def execute(self, statement, params=None):
+        if _is_role_lookup(statement, params):
+            statement = ROLE_LOOKUP.sub("FROM pg_roles WHERE false AND", statement, count=1)
+        self._cursor.execute(statement, params)
+
+    def __enter__(self):
+        self._cursor.__enter__()
+        return self
+
+    def __exit__(self, *exc_info):
+        return self._cursor.__exit__(*exc_info)
+
+    def __getattr__(self, name):
+        return getattr(self._cursor, name)
+
+
+class _StaleRoleCatalogConnection:
+    def __init__(self, connection):
+        self._connection = connection
+
+    def cursor(self):
+        return _StaleRoleCatalogCursor(self._connection.cursor())
+
+    def __getattr__(self, name):
+        return getattr(self._connection, name)
 
 
 def test_ensure_roles_creates_roles_with_expected_attributes(roles):
@@ -43,6 +94,60 @@ def test_ensure_roles_creates_roles_with_expected_attributes(roles):
 def test_ensure_roles_is_idempotent(roles):
     ensure_roles(connection)
     ensure_roles(connection)
+
+
+def test_ensure_roles_second_call_issues_no_write_statements(roles):
+    with CaptureQueriesContext(connection) as queries:
+        ensure_roles(connection)
+
+    writes = [
+        query["sql"]
+        for query in queries.captured_queries
+        if re.match(r"\s*(CREATE|ALTER|GRANT)\b", query["sql"], re.IGNORECASE)
+    ]
+    assert writes == []
+
+
+def test_ensure_roles_survives_concurrent_creation(roles):
+    # The catalog read runs before another session's CREATE ROLE commits, so
+    # the roles look missing while the CREATE has to tolerate duplicate_object.
+    ensure_roles(_StaleRoleCatalogConnection(connection))
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT rolname, rolsuper, rolbypassrls, rolcanlogin "
+            "FROM pg_roles WHERE rolname IN (%s, %s)",
+            [ENFORCED_ROLE, BYPASS_ROLE],
+        )
+        attributes = {row[0]: tuple(row[1:]) for row in cursor.fetchall()}
+
+    assert attributes[ENFORCED_ROLE] == (False, False, False)
+    assert attributes[BYPASS_ROLE] == (False, True, False)
+
+
+def test_ensure_roles_converges_wrong_attributes(roles):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL("ALTER ROLE {} LOGIN NOSUPERUSER BYPASSRLS").format(
+                sql.Identifier(ENFORCED_ROLE)
+            )
+        )
+        cursor.execute(
+            sql.SQL("ALTER ROLE {} NOLOGIN NOBYPASSRLS").format(sql.Identifier(BYPASS_ROLE))
+        )
+
+    ensure_roles(connection)
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT rolname, rolsuper, rolbypassrls, rolcanlogin "
+            "FROM pg_roles WHERE rolname IN (%s, %s)",
+            [ENFORCED_ROLE, BYPASS_ROLE],
+        )
+        attributes = {row[0]: tuple(row[1:]) for row in cursor.fetchall()}
+
+    assert attributes[ENFORCED_ROLE] == (False, False, False)
+    assert attributes[BYPASS_ROLE] == (False, True, False)
 
 
 def test_as_role_switches_current_user(roles):
