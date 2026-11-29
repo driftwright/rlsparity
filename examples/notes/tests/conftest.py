@@ -5,9 +5,9 @@ from types import SimpleNamespace
 import pytest
 from django.contrib.auth.models import User
 from django.db import connection, connections
-from notes.models import Note, Tenant
 from psycopg import sql
 
+from notes.models import Note, Tenant
 from rlsparity import BYPASS_ROLE, ENFORCED_ROLE, ensure_roles
 
 
