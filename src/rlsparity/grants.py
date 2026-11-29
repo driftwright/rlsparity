@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from django.contrib.auth import get_user_model
 from psycopg import sql
 
+from rlsparity.identifiers import quoted_table, single_pk_column, table_parts
 from rlsparity.preconditions import MissingGrants
 from rlsparity.roles import BYPASS_ROLE, ENFORCED_ROLE, ensure_roles
 
@@ -21,7 +22,7 @@ def _grant_sql(role, privilege, kind, name):
     if kind not in _KINDS:
         raise ValueError(f"unsupported grant kind: {kind!r}")
 
-    target = sql.Identifier(*name.split("."))
+    target = sql.Identifier(name) if kind == "schema" else sql.Identifier(*table_parts(name))
     keyword = _KIND_KEYWORDS.get(kind)
     if keyword is None:
         statement = sql.SQL("GRANT {} ON {} TO {}").format(
@@ -99,7 +100,7 @@ def _required_grants(connection, cases, extra_tables):
             operation = _operation(case)
             privileges.append(_WRITE_PRIVILEGES[operation])
             if operation == "insert":
-                sequence = _serial_sequence(connection, table, case.model._meta.pk.column)
+                sequence = _serial_sequence(connection, table, single_pk_column(case.model._meta))
                 if sequence is not None:
                     add("USAGE", "sequence", sequence)
         for privilege in privileges:
@@ -119,10 +120,11 @@ def _grant_present(connection, grant):
     if grant.kind == "schema":
         query, params = "has_schema_privilege(%s, %s, 'USAGE')", [grant.role, grant.name]
     elif grant.kind == "sequence":
-        query, params = "has_sequence_privilege(%s, %s, 'USAGE')", [grant.role, grant.name]
+        query = "has_sequence_privilege(%s, %s, 'USAGE')"
+        params = [grant.role, quoted_table(grant.name)]
     else:
         query = "has_table_privilege(%s, %s, %s)"
-        params = [grant.role, grant.name, grant.privilege]
+        params = [grant.role, quoted_table(grant.name), grant.privilege]
     with connection.cursor() as cursor:
         cursor.execute("SELECT " + query, params)
         return cursor.fetchone()[0] is True
@@ -138,17 +140,18 @@ def _table_schema(connection, table):
             "SELECT n.nspname FROM pg_class c "
             "JOIN pg_namespace n ON n.oid = c.relnamespace "
             "WHERE c.oid = to_regclass(%s)",
-            [table],
+            [quoted_table(table)],
         )
         row = cursor.fetchone()
     if row is not None:
         return row[0]
-    return table.split(".")[0] if "." in table else "public"
+    parts = table_parts(table)
+    return parts[0] if len(parts) > 1 else "public"
 
 
 def _serial_sequence(connection, table, pk_column):
     with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_get_serial_sequence(%s, %s)", [table, pk_column])
+        cursor.execute("SELECT pg_get_serial_sequence(%s, %s)", [quoted_table(table), pk_column])
         return cursor.fetchone()[0]
 
 
