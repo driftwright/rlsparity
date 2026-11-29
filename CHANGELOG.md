@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Each role switch issues one fewer database round trip: `as_role` now checks
   the transaction state from the Django connection instead of re-reading
   `current_user`, which removes four statements from a detail check.
+- `check_all` runs the table-level preconditions once per table and database,
+  which removes about eight statements from every further case on the same table.
 
 ### Testing
 

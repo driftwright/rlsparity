@@ -20,7 +20,12 @@ from rlsparity.compare import (
 )
 from rlsparity.grants import Grant, missing_grants
 from rlsparity.labels import principal_label
-from rlsparity.preconditions import MissingGrants, check_preconditions, check_write_privilege
+from rlsparity.preconditions import (
+    MissingGrants,
+    check_preconditions,
+    check_row_precondition,
+    check_write_privilege,
+)
 from rlsparity.probes import (
     DEFAULT_ALLOWED_STATUSES,
     DEFAULT_DENIED_STATUSES,
@@ -125,6 +130,18 @@ class ParityChecker:
         self.client = client
         self.connection = connection
         self.config = config
+        self._checked_tables: set[tuple[Any, Any]] | None = None
+
+    def _preconditions(self, conn, model, pk=None, context=None, user=None):
+        """Run the table checks at most once per table inside ``check_all``."""
+        memo = self._checked_tables
+        key = (conn.alias, model._meta.db_table)
+        if memo is None or key not in memo:
+            check_preconditions(conn, model, pk, context=context, user=user)
+            if memo is not None:
+                memo.add(key)
+        elif pk is not None:
+            check_row_precondition(conn, model, pk, context=context, user=user)
 
     def missing_grants(self, cases, extra_tables=()):
         """Return the grants the parity roles still need for these cases.
@@ -165,7 +182,7 @@ class ParityChecker:
         denied = config.get("denied_statuses", DEFAULT_DENIED_STATUSES)
         try:
             with transaction.atomic(using=conn.alias):
-                check_preconditions(conn, case.model, case.pk, context=context, user=user)
+                self._preconditions(conn, case.model, case.pk, context=context, user=user)
                 visible = row_visible(
                     case.model, case.pk, principal, connection=conn, context=context
                 )
@@ -204,7 +221,7 @@ class ParityChecker:
         method = _method(case)
         try:
             with transaction.atomic(using=conn.alias):
-                check_preconditions(conn, case.model, case.pk, context=context, user=user)
+                self._preconditions(conn, case.model, case.pk, context=context, user=user)
                 check_write_privilege(conn, case.model, operation)
                 permitted = write_allowed(
                     case.model, operation, case.pk, case.values, principal,
@@ -244,7 +261,7 @@ class ParityChecker:
         method = _method(case)
         try:
             with transaction.atomic(using=conn.alias):
-                check_preconditions(conn, case.model, context=context, user=user)
+                self._preconditions(conn, case.model, context=context, user=user)
                 visible = visible_ids(case.model, principal, connection=conn, context=context)
                 outcome = probe_view_ids(
                     self.client, conn, principal, case.url,
@@ -273,17 +290,21 @@ class ParityChecker:
         the run continues with the next case.
         """
         findings, errors = [], []
-        for case in cases:
-            try:
-                findings.append(self.check(case))
-            except ParityFailure as failure:
-                findings.extend(failure.findings)
-            except Exception as error:  # noqa: BLE001 - any failure is reported, then the run continues
-                errors.append((case, error))
-                ERRORS.append((case, error))
-                RECORDS.append((case, error))
-                if isinstance(error, MissingGrants):
-                    MISSING_GRANTS.extend(error.grants)
+        self._checked_tables = set()
+        try:
+            for case in cases:
+                try:
+                    findings.append(self.check(case))
+                except ParityFailure as failure:
+                    findings.extend(failure.findings)
+                except Exception as error:  # noqa: BLE001 - any failure is reported, then the run continues
+                    errors.append((case, error))
+                    ERRORS.append((case, error))
+                    RECORDS.append((case, error))
+                    if isinstance(error, MissingGrants):
+                        MISSING_GRANTS.extend(error.grants)
+        finally:
+            self._checked_tables = None
 
         if errors or any(finding.is_failure for finding in findings):
             raise ParityFailure(*(f for f in findings if f.is_failure), errors=errors)
