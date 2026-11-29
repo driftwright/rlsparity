@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Preconditions now fail when `rlsparity_bypass` lacks `BYPASSRLS`, and check
+  `SELECT` and write grants for both parity roles. A missing probe-role grant
+  is reported with the exact `ALTER ROLE` or `GRANT` instead of a raw database
+  permission error.
 - A table owned by the enforced role now passes the preconditions when it has
   `FORCE ROW LEVEL SECURITY`; without FORCE the error names both fixes.
 - Models that point at a view or materialized view now raise a clear error that
