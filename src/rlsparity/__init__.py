@@ -1,5 +1,6 @@
 """Public API for rlsparity."""
 
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -53,6 +54,7 @@ __all__ = [
     "WriteFinding",
     "as_role",
     "build_report",
+    "case_matrix",
     "check_grants",
     "check_preconditions",
     "check_write_privilege",
@@ -91,6 +93,52 @@ class Case:
     pk: Any
     method: str = "GET"
     data: Any = None
+
+
+def case_matrix(
+    principals: Iterable[Principal],
+    *,
+    model: Any,
+    pks: Iterable[Any],
+    url: str | Callable[[Any], str],
+    method: str = "GET",
+    data: Any = None,
+) -> list[Case]:
+    """Build one detail case for every principal and row, principal-major.
+
+    ``url`` is a format string containing ``{pk}`` or a callable that receives
+    the pk. Rows and principals may be any iterable, including generators.
+
+    .. code-block:: python
+
+        findings = rlsparity.check_all(
+            case_matrix(
+                [Principal(alice, label="alice"), Principal(bob, label="bob")],
+                model=Note,
+                pks=[alice_note.pk, bob_note.pk],
+                url="/notes/{pk}/",
+            )
+        )
+    """
+    if isinstance(url, str):
+        if "{pk}" not in url:
+            raise ValueError("url must contain '{pk}' when it is a format string")
+
+        def format_url(pk: Any) -> str:
+            return url.format(pk=pk)
+
+        build_url: Callable[[Any], str] = format_url
+    elif callable(url):
+        build_url = url
+    else:
+        raise TypeError("url must be a format string with '{pk}' or a callable")
+
+    pks = list(pks)
+    return [
+        Case(principal=principal, url=build_url(pk), model=model, pk=pk, method=method, data=data)
+        for principal in principals
+        for pk in pks
+    ]
 
 
 @dataclass
