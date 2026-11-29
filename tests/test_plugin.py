@@ -17,12 +17,17 @@ from rlsparity import (
     MissingGrants,
     NegativeControlFailed,
     Principal,
+    RLSNotActive,
     RoleMissingWriteGrant,
+    RoleOwnsTable,
     WriteCase,
     build_report,
+    check_preconditions,
+    check_write_privilege,
     ensure_roles,
 )
 from rlsparity.compare import compare, compare_ids
+from rlsparity.identifiers import quoted_table, table_parts
 from rlsparity.labels import principal_label
 from rlsparity.plugin import (
     ERRORS,
@@ -36,6 +41,7 @@ from rlsparity.plugin import (
     pytest_sessionstart,
     pytest_terminal_summary,
 )
+from rlsparity.probes import row_visible, visible_ids, write_allowed
 
 TABLE = "rlsparity_plugin_note"
 POLICY = "rlsparity_plugin_note_owner"
@@ -1236,3 +1242,165 @@ def test_missing_grants_errors_are_collected_for_the_report(setup):
             "sql": f'GRANT SELECT ON "{TABLE}" TO "rlsparity_enforced"',
         }
     ]
+
+
+SCHEMA = "rlsparity_policy_schema"
+QUALIFIED_TABLE = f"{SCHEMA}.note"
+LOUD = "rlsparity_Loud"
+
+
+@pytest.fixture
+def qualified_notes(db):
+    ensure_roles(connection)
+    with connection.cursor() as cursor:
+        cursor.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(SCHEMA)))
+        cursor.execute(
+            sql.SQL(
+                "CREATE TABLE {}.{} (id integer PRIMARY KEY, owner_id integer NOT NULL)"
+            ).format(sql.Identifier(SCHEMA), sql.Identifier("note"))
+        )
+        cursor.execute(
+            sql.SQL("ALTER TABLE {} ENABLE ROW LEVEL SECURITY").format(
+                sql.Identifier(SCHEMA, "note")
+            )
+        )
+        cursor.execute(
+            sql.SQL("CREATE POLICY {} ON {} FOR ALL USING (true) WITH CHECK (true)").format(
+                sql.Identifier("policy_schema_note"), sql.Identifier(SCHEMA, "note")
+            )
+        )
+        cursor.execute(
+            sql.SQL("GRANT USAGE ON SCHEMA {} TO {}, {}").format(
+                sql.Identifier(SCHEMA), sql.Identifier(ENFORCED_ROLE), sql.Identifier(BYPASS_ROLE)
+            )
+        )
+        cursor.execute(
+            sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON {} TO {}, {}").format(
+                sql.Identifier(SCHEMA, "note"),
+                sql.Identifier(ENFORCED_ROLE),
+                sql.Identifier(BYPASS_ROLE),
+            )
+        )
+        cursor.execute(
+            sql.SQL("INSERT INTO {} (id, owner_id) VALUES (1, 10)").format(
+                sql.Identifier(SCHEMA, "note")
+            )
+        )
+    return SimpleNamespace(
+        _meta=SimpleNamespace(db_table=QUALIFIED_TABLE, pk=SimpleNamespace(column="id"))
+    )
+
+
+def qualified_model(db_table):
+    return SimpleNamespace(
+        _meta=SimpleNamespace(db_table=db_table, pk=SimpleNamespace(column="id"))
+    )
+
+
+@pytest.mark.parametrize(
+    "db_table",
+    [
+        QUALIFIED_TABLE,
+        f'{SCHEMA}"."note',
+        f'"{SCHEMA}"."note"',
+    ],
+)
+def test_schema_qualified_db_table_probes(qualified_notes, db_table):
+    model = qualified_model(db_table)
+    principal = Principal(SimpleNamespace(pk=10), label="owner")
+
+    assert check_preconditions(connection, model, pk=1) is None
+    assert row_visible(model, 1, principal, connection=connection) is True
+    assert visible_ids(model, principal, connection=connection) == [1]
+    assert (
+        write_allowed(
+            model,
+            "update",
+            1,
+            {"owner_id": 20},
+            principal,
+            connection=connection,
+        )
+        is True
+    )
+
+
+@pytest.fixture
+def loud(db):
+    ensure_roles(connection)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL("CREATE TABLE {} (id integer PRIMARY KEY, body text)").format(
+                sql.Identifier(LOUD)
+            )
+        )
+        cursor.execute(
+            sql.SQL("ALTER TABLE {} ENABLE ROW LEVEL SECURITY").format(sql.Identifier(LOUD))
+        )
+        cursor.execute(
+            sql.SQL("CREATE POLICY {} ON {} FOR SELECT USING (true)").format(
+                sql.Identifier("rlsparity_loud_policy"), sql.Identifier(LOUD)
+            )
+        )
+        cursor.execute(
+            sql.SQL("GRANT SELECT ON {} TO {}, {}").format(
+                sql.Identifier(LOUD), sql.Identifier(ENFORCED_ROLE), sql.Identifier(BYPASS_ROLE)
+            )
+        )
+        cursor.execute(
+            sql.SQL("INSERT INTO {} (id, body) VALUES (1, 'hello')").format(sql.Identifier(LOUD))
+        )
+
+    return SimpleNamespace(_meta=SimpleNamespace(db_table=LOUD, pk=SimpleNamespace(column="id")))
+
+
+@pytest.mark.parametrize(
+    ("db_table", "parts"),
+    [
+        ("note", ["note"]),
+        ("schema.note", ["schema", "note"]),
+        ('schema"."note', ["schema", "note"]),
+        ('"schema"."note"', ["schema", "note"]),
+        ("Loud", ["Loud"]),
+    ],
+)
+def test_table_parts_and_quoted_table(db_table, parts):
+    assert table_parts(db_table) == parts
+    assert quoted_table(db_table) == ".".join(f'"{part}"' for part in parts)
+
+
+def test_mixed_case_table_passes_preconditions(loud):
+    assert check_preconditions(connection, loud, 1) is None
+
+
+def test_mixed_case_write_grant_hint_is_quoted(loud):
+    with pytest.raises(RoleMissingWriteGrant) as info:
+        check_write_privilege(connection, loud, "update")
+
+    assert f'GRANT UPDATE ON "{LOUD}" TO {ENFORCED_ROLE}' in str(info.value)
+
+
+def test_mixed_case_owner_hint_is_quoted(loud):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL("ALTER TABLE {} OWNER TO {}").format(
+                sql.Identifier(LOUD), sql.Identifier(ENFORCED_ROLE)
+            )
+        )
+
+    with pytest.raises(RoleOwnsTable) as info:
+        check_preconditions(connection, loud, 1)
+
+    assert f'ALTER TABLE "{LOUD}" OWNER TO' in str(info.value)
+
+
+def test_mixed_case_rls_hint_is_quoted(loud):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL("ALTER TABLE {} DISABLE ROW LEVEL SECURITY").format(sql.Identifier(LOUD))
+        )
+
+    with pytest.raises(RLSNotActive) as info:
+        check_preconditions(connection, loud, 1)
+
+    assert f'ALTER TABLE "{LOUD}" ENABLE ROW LEVEL SECURITY' in str(info.value)

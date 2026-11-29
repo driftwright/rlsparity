@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Schema-qualified, Django-quoted and mixed-case `db_table` names now work in
+  the policy probes and precondition checks, including the SQL in fix hints.
+
 ## [0.2.0] - 2026-11-29
 
 ### Added

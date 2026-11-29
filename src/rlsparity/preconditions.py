@@ -4,6 +4,7 @@ import re
 
 from psycopg import sql
 
+from rlsparity.identifiers import quoted_table, table_hint, table_parts
 from rlsparity.roles import BYPASS_ROLE, ENFORCED_ROLE, as_role
 
 
@@ -97,13 +98,16 @@ def check_write_privilege(connection, model, operation):
         as_role(connection, ENFORCED_ROLE),
         connection.cursor() as cursor,
     ):
-        cursor.execute("SELECT has_table_privilege(to_regclass(%s), %s)", [table, privilege])
+        cursor.execute(
+            "SELECT has_table_privilege(to_regclass(%s), %s)",
+            [quoted_table(table), privilege],
+        )
         has_grant = cursor.fetchone()[0]
 
     if has_grant is not True:
         raise RoleMissingWriteGrant(
             f"role {ENFORCED_ROLE!r} lacks {privilege} on table {table!r}; "
-            f"run GRANT {privilege} ON {table} TO {ENFORCED_ROLE}."
+            f"run GRANT {privilege} ON {table_hint(table)} TO {ENFORCED_ROLE}."
         )
 
 
@@ -133,7 +137,7 @@ def _check_role_owns_nothing(connection, table):
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT pg_get_userbyid(c.relowner) FROM pg_class c WHERE c.oid = to_regclass(%s)",
-            [table],
+            [quoted_table(table)],
         )
         row = cursor.fetchone()
 
@@ -143,7 +147,7 @@ def _check_role_owns_nothing(connection, table):
     if row[0] == ENFORCED_ROLE:
         raise RoleOwnsTable(
             f"role {ENFORCED_ROLE!r} owns table {table!r}, so RLS is not enforced for it; "
-            f"run ALTER TABLE {table} OWNER TO <another role>."
+            f"run ALTER TABLE {table_hint(table)} OWNER TO <another role>."
         )
 
 
@@ -153,7 +157,7 @@ def _check_policies_use_session_settings(connection, table):
             "SELECT p.polname, pg_get_expr(p.polqual, p.polrelid), "
             "pg_get_expr(p.polwithcheck, p.polrelid) "
             "FROM pg_policy p WHERE p.polrelid = to_regclass(%s) ORDER BY p.polname",
-            [table],
+            [quoted_table(table)],
         )
         policies = cursor.fetchall()
 
@@ -172,31 +176,33 @@ def _check_policies_use_session_settings(connection, table):
 
 def _check_row_security_active(connection, table):
     with connection.cursor() as cursor:
-        cursor.execute("SELECT row_security_active(to_regclass(%s))", [table])
+        cursor.execute("SELECT row_security_active(to_regclass(%s))", [quoted_table(table)])
         active = cursor.fetchone()[0]
 
     if active is not True:
         raise RLSNotActive(
             f"row_security_active({table!r}) is {active!r} for role {ENFORCED_ROLE!r}; "
-            f"run ALTER TABLE {table} ENABLE ROW LEVEL SECURITY."
+            f"run ALTER TABLE {table_hint(table)} ENABLE ROW LEVEL SECURITY."
         )
 
 
 def _check_bypass_can_select(connection, table):
     with connection.cursor() as cursor:
-        cursor.execute("SELECT has_table_privilege(to_regclass(%s), 'SELECT')", [table])
+        cursor.execute(
+            "SELECT has_table_privilege(to_regclass(%s), 'SELECT')", [quoted_table(table)]
+        )
         has_grant = cursor.fetchone()[0]
 
     if has_grant is not True:
         raise NegativeControlFailed(
             f"role {BYPASS_ROLE!r} lacks SELECT on table {table!r}; "
-            f"run GRANT SELECT ON {table} TO {BYPASS_ROLE}."
+            f"run GRANT SELECT ON {table_hint(table)} TO {BYPASS_ROLE}."
         )
 
 
 def _check_row_visible(connection, table, pk_column, pk):
     query = sql.SQL("SELECT 1 FROM {} WHERE {} = %s").format(
-        sql.Identifier(*table.split(".")), sql.Identifier(pk_column)
+        sql.Identifier(*table_parts(table)), sql.Identifier(pk_column)
     )
     with connection.cursor() as cursor:
         cursor.execute(query, [pk])

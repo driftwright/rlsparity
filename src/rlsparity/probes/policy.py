@@ -3,6 +3,7 @@
 from django.db import ProgrammingError, transaction
 from psycopg import errors, sql
 
+from rlsparity.identifiers import table_parts
 from rlsparity.roles import ENFORCED_ROLE, as_role
 
 
@@ -15,7 +16,7 @@ def row_visible(model, pk, principal, *, connection, context=None):
     """
     meta = model._meta
     query = sql.SQL("SELECT 1 FROM {} WHERE {} = %s").format(
-        sql.Identifier(meta.db_table), sql.Identifier(meta.pk.column)
+        sql.Identifier(*table_parts(meta.db_table)), sql.Identifier(meta.pk.column)
     )
     with (
         as_role(connection, ENFORCED_ROLE, context=context, user=principal.user),
@@ -29,7 +30,7 @@ def visible_ids(model, principal, *, connection, context=None):
     """Return the primary-key values visible to ``principal`` under RLS."""
     meta = model._meta
     query = sql.SQL("SELECT {} FROM {}").format(
-        sql.Identifier(meta.pk.column), sql.Identifier(meta.db_table)
+        sql.Identifier(meta.pk.column), sql.Identifier(*table_parts(meta.db_table))
     )
     with (
         as_role(connection, ENFORCED_ROLE, context=context, user=principal.user),
@@ -85,7 +86,7 @@ def write_allowed(model, operation, pk, values, principal, *, connection, contex
 
 def _write_statement(model, operation, pk, values):
     meta = model._meta
-    table = sql.Identifier(meta.db_table)
+    table = sql.Identifier(*table_parts(meta.db_table))
     values = values or {}
     columns = list(values)
 
