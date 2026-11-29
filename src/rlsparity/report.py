@@ -90,6 +90,97 @@ def _model_label(case):
     return getattr(meta, "label", None) or getattr(case.model, "__name__", str(case.model))
 
 
+TABLE_HEADER = ("RESULT", "KIND", "METHOD", "URL", "PRINCIPAL", "VIEW", "POLICY")
+MAX_CELL = 60
+TRUNCATED_CELL = 57
+WRITE_OPERATIONS = {"POST": "insert", "PUT": "update", "PATCH": "update", "DELETE": "delete"}
+
+
+def _truncate_cell(value: str) -> str:
+    return value if len(value) <= MAX_CELL else value[:TRUNCATED_CELL] + "..."
+
+
+def _table_method(value: object) -> str:
+    return value.upper() if isinstance(value, str) and value else "-"
+
+
+def _allowed(value: bool, status: int | None) -> str:
+    text = "allowed" if value else "denied"
+    return f"{text} ({status})" if status is not None else text
+
+
+def _finding_kind(record: Finding | ListFinding | WriteFinding) -> str:
+    if isinstance(record, WriteFinding):
+        return "write"
+    if isinstance(record, ListFinding):
+        return "list"
+    return "detail"
+
+
+def _write_operation(value: object) -> str:
+    operation = getattr(value, "operation", None)
+    if operation:
+        return str(operation)
+    return WRITE_OPERATIONS.get(_table_method(getattr(value, "method", None)), "-")
+
+
+def _outcome(record: Finding | ListFinding | WriteFinding) -> tuple[str, str]:
+    if isinstance(record, WriteFinding):
+        return (
+            _allowed(record.view_allowed, record.view_status),
+            "allowed" if record.policy_allowed else "denied",
+        )
+    if isinstance(record, ListFinding):
+        return f"{len(record.view_ids)} ids", f"{len(record.visible_ids)} ids"
+    return (
+        _allowed(record.view_allowed, record.view_status),
+        "visible" if record.row_visible else "hidden",
+    )
+
+
+def _table_cells(record: Record) -> list[str]:
+    if isinstance(record, tuple):
+        case, _error = record
+        kind = _case_kind(case)
+        principal = getattr(case, "principal", None)
+        label = "-" if principal is None else principal_label(_error_principal(principal))
+        view = policy = "-"
+        result = "ERROR"
+        method = getattr(case, "method", None)
+        url = str(getattr(case, "url", ""))
+        operation = _write_operation(case)
+    else:
+        kind = _finding_kind(record)
+        label = record.principal or "-"
+        view, policy = _outcome(record)
+        result = record.verdict
+        method = record.method
+        url = record.url
+        operation = _write_operation(record)
+    if kind == "write":
+        kind = f"write:{operation}"
+    return [result, kind, _table_method(method), url, label, view, policy]
+
+
+def summary_table(records: Iterable[Record], *, include_ok: bool = False) -> list[str]:
+    """Render the terminal summary table; OK rows only appear when requested."""
+    rows = []
+    for record in records:
+        cells = [_truncate_cell(cell) for cell in _table_cells(record)]
+        if not include_ok and cells[0] == OK:
+            continue
+        rows.append(cells)
+    if not rows:
+        return []
+
+    table = [list(TABLE_HEADER), *rows]
+    widths = [max(len(row[column]) for row in table) for column in range(len(TABLE_HEADER))]
+    return [
+        "  ".join(cell.ljust(widths[index]) for index, cell in enumerate(row)).rstrip()
+        for row in table
+    ]
+
+
 def error_case_message(case, error):
     """Format the two-line ERROR text shared by the terminal summary and the report."""
     label = principal_label(_error_principal(case.principal))

@@ -30,7 +30,13 @@ from rlsparity.probes import (
     visible_ids,
     write_allowed,
 )
-from rlsparity.report import Record, build_report, error_case_message, write_report
+from rlsparity.report import (
+    Record,
+    build_report,
+    error_case_message,
+    summary_table,
+    write_report,
+)
 
 FINDINGS: list[Finding | ListFinding | WriteFinding] = []
 ERRORS: list[tuple[Any, BaseException]] = []
@@ -320,6 +326,10 @@ def pytest_terminal_summary(terminalreporter):
     terminalreporter.write_line(
         f"{total} cases checked: {gaps} gap, {stricter} stricter, {ok} ok, {len(ERRORS)} errored"
     )
+    option = getattr(getattr(terminalreporter, "config", None), "option", None)
+    verbose = getattr(option, "verbose", 0) or 0
+    for line in summary_table(RECORDS, include_ok=verbose >= 1):
+        terminalreporter.write_line(line)
     for finding in FINDINGS:
         if finding.verdict == STRICTER:
             terminalreporter.write_line(finding.message)

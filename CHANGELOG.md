@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The package now ships type information (`py.typed`) and is checked with mypy,
   which CI now runs on every pull request.
 
+### Changed
+
+- The end-of-run summary shows a table of non-OK cases, or all cases with `-v`.
+
 ### Testing
 
 - Property-based tests cover the verdict logic (truth table, swap symmetry,
