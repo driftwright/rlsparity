@@ -5,6 +5,8 @@ Import this module from your tests. Core rlsparity never imports
 :func:`api_parity_checker`.
 """
 
+from collections.abc import Callable, Mapping
+from typing import Any
 from urllib.parse import urlsplit
 
 from rlsparity.plugin import ParityChecker
@@ -13,7 +15,7 @@ DRF_ALLOWED_STATUSES = frozenset({200, 201, 202, 204})
 DRF_DENIED_STATUSES = frozenset({401, 403, 404})
 
 
-def drf_ids(field="id"):
+def drf_ids(field: str = "id") -> Callable[[Any], list[Any]]:
     """Return a response-to-ids callable for DRF list responses.
 
     Accepts a top-level JSON list and a paginated object with a ``results``
@@ -21,7 +23,7 @@ def drf_ids(field="id"):
     use that envelope). Any other shape raises :class:`ValueError`.
     """
 
-    def extract(response):
+    def extract(response: Any) -> list[Any]:
         payload = response.json()
         if isinstance(payload, list):
             items = payload
@@ -33,7 +35,7 @@ def drf_ids(field="id"):
                 "or an object with a 'results' list"
             )
 
-        ids = []
+        ids: list[Any] = []
         for item in items:
             if not isinstance(item, dict) or field not in item:
                 raise ValueError(f"item missing field {field!r}")
@@ -43,7 +45,7 @@ def drf_ids(field="id"):
     return extract
 
 
-def drf_next_url(response):
+def drf_next_url(response: Any) -> str | None:
     """Return the next page as a path plus query, or ``None`` at the last page.
 
     DRF builds an absolute URL from the request host. Dropping the scheme and
@@ -56,7 +58,7 @@ def drf_next_url(response):
     return parts.path + (f"?{parts.query}" if parts.query else "")
 
 
-def api_parity_checker(connection, config):
+def api_parity_checker(connection: Any, config: Mapping[str, Any]) -> ParityChecker:
     """Build a :class:`~rlsparity.plugin.ParityChecker` on a DRF ``APIClient``.
 
     DRF answers 401 when the first authentication class sends an

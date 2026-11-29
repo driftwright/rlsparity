@@ -1,6 +1,7 @@
 """Parse Django table names into PostgreSQL identifier parts."""
 
 import re
+from typing import Any
 
 from psycopg import sql
 
@@ -180,7 +181,7 @@ _RESERVED = frozenset(
 )
 
 
-def table_parts(db_table):
+def table_parts(db_table: str) -> list[str]:
     """Split a Django ``db_table`` into schema and table identifier parts.
 
     Handles a bare name, ``schema.table``, Django's ``schema"."table`` idiom and
@@ -195,12 +196,12 @@ def table_parts(db_table):
     return parts
 
 
-def quoted_table(db_table):
+def quoted_table(db_table: str) -> str:
     """Return the table name quoted for catalog functions and SQL hints."""
     return sql.Identifier(*table_parts(db_table)).as_string(None)
 
 
-def single_pk_column(meta):
+def single_pk_column(meta: Any) -> str:
     """Return the model's single primary-key column.
 
     A composite primary key leaves ``meta.pk.column`` as ``None``; rlsparity
@@ -219,7 +220,7 @@ def single_pk_column(meta):
     )
 
 
-def table_hint(db_table):
+def table_hint(db_table: str) -> str:
     """Return a table name for fix hints, quoting only when it needs quoting."""
     parts = table_parts(db_table)
     if all(_HINT_SAFE.match(part) and part not in _RESERVED for part in parts):
