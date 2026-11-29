@@ -164,7 +164,10 @@ def _fetch_table_info(connection, table):
         row = cursor.fetchone()
 
     if row is None:
-        raise PreconditionError(f"table {table!r} does not exist; create it before checking.")
+        raise PreconditionError(
+            f"table {table!r} does not exist on database alias {connection.alias!r}; "
+            "create it before checking."
+        )
 
     return _TableInfo(*row)
 

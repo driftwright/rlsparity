@@ -12,7 +12,7 @@ from rlsparity.compare import (
     compare_write,
 )
 from rlsparity.grants import Grant, check_grants, missing_grants
-from rlsparity.plugin import ParityFailure
+from rlsparity.plugin import ParityChecker, ParityFailure
 from rlsparity.preconditions import (
     MissingGrants,
     NegativeControlFailed,
@@ -40,6 +40,7 @@ __all__ = [
     "ListFinding",
     "MissingGrants",
     "NegativeControlFailed",
+    "ParityChecker",
     "ParityFailure",
     "PolicyUsesDatabaseUser",
     "PreconditionError",
