@@ -1,7 +1,8 @@
 """Precondition checks for RLS parity comparisons."""
 
 import re
-from typing import NamedTuple
+from collections.abc import Iterable
+from typing import Any, NamedTuple
 
 from psycopg import sql
 
@@ -36,7 +37,7 @@ class RoleMissingWriteGrant(PreconditionError):
 class MissingGrants(PreconditionError):
     """One or more grants are missing for the parity roles."""
 
-    def __init__(self, grants):
+    def __init__(self, grants: Iterable[Any]) -> None:
         self.grants = list(grants)
         super().__init__("\n".join(grant.sql for grant in self.grants))
 
@@ -65,12 +66,18 @@ class _TableInfo(NamedTuple):
     force_row_security: bool
 
 
-def _unquoted(expression):
+def _unquoted(expression: str) -> str:
     """Drop string literals and quoted identifiers before looking for keywords."""
     return _QUOTED.sub("", expression)
 
 
-def check_preconditions(connection, model, pk=None, context=None, user=None):
+def check_preconditions(
+    connection: Any,
+    model: Any,
+    pk: Any = None,
+    context: Any = None,
+    user: Any = None,
+) -> None:
     """Return None when all preconditions hold; otherwise raise PreconditionError.
 
     With no ``pk`` only the table-level checks run, for list cases.
@@ -94,7 +101,7 @@ def check_preconditions(connection, model, pk=None, context=None, user=None):
             _check_row_visible(connection, table, pk_column, pk)
 
 
-def check_write_privilege(connection, model, operation):
+def check_write_privilege(connection: Any, model: Any, operation: str) -> None:
     """Raise RoleMissingWriteGrant when a parity role lacks the write grant.
 
     ``operation`` is ``"insert"``, ``"update"`` or ``"delete"``. Both parity
@@ -125,7 +132,7 @@ def check_write_privilege(connection, model, operation):
             )
 
 
-def _check_role_attributes(connection):
+def _check_role_attributes(connection: Any) -> None:
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT rolname, rolbypassrls FROM pg_roles WHERE rolname IN (%s, %s)",
@@ -154,7 +161,7 @@ def _check_role_attributes(connection):
         )
 
 
-def _fetch_table_info(connection, table):
+def _fetch_table_info(connection: Any, table: str) -> _TableInfo:
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT pg_get_userbyid(c.relowner), c.relkind, c.relrowsecurity, "
@@ -172,7 +179,7 @@ def _fetch_table_info(connection, table):
     return _TableInfo(*row)
 
 
-def _check_is_table(table, info):
+def _check_is_table(table: str, info: _TableInfo) -> None:
     if info.relkind in _TABLE_KINDS:
         return
 
@@ -183,7 +190,7 @@ def _check_is_table(table, info):
     )
 
 
-def _check_role_owns_nothing(table, info):
+def _check_role_owns_nothing(table: str, info: _TableInfo) -> None:
     if info.owner != ENFORCED_ROLE or info.force_row_security:
         return
 
@@ -194,7 +201,7 @@ def _check_role_owns_nothing(table, info):
     )
 
 
-def _check_policies_use_session_settings(connection, table):
+def _check_policies_use_session_settings(connection: Any, table: str) -> None:
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT p.polname, pg_get_expr(p.polqual, p.polrelid), "
@@ -217,7 +224,7 @@ def _check_policies_use_session_settings(connection, table):
                 )
 
 
-def _check_row_security_active(connection, table, info):
+def _check_row_security_active(connection: Any, table: str, info: _TableInfo) -> None:
     with connection.cursor() as cursor:
         cursor.execute("SELECT row_security_active(to_regclass(%s))", [quoted_table(table)])
         active = cursor.fetchone()[0]
@@ -240,7 +247,7 @@ def _check_row_security_active(connection, table, info):
     )
 
 
-def _check_can_select(connection, role, table):
+def _check_can_select(connection: Any, role: str, table: str) -> None:
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT has_table_privilege(to_regclass(%s), 'SELECT')", [quoted_table(table)]
@@ -257,7 +264,7 @@ def _check_can_select(connection, role, table):
     )
 
 
-def _check_row_visible(connection, table, pk_column, pk):
+def _check_row_visible(connection: Any, table: str, pk_column: str, pk: Any) -> None:
     query = sql.SQL("SELECT 1 FROM {} WHERE {} = %s").format(
         sql.Identifier(*table_parts(table)), sql.Identifier(pk_column)
     )
