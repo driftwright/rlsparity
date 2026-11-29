@@ -101,10 +101,11 @@ mode):
 
 ```python
 @pytest.fixture(scope="session")
-def committed_roles(django_db_setup):
+def committed_roles(django_db_setup, django_db_blocker):
     from django.db import connections
 
-    ensure_roles(connections["default"])
+    with django_db_blocker.unblock():
+        ensure_roles(connections["default"])
 ```
 
 Run the equivalent `CREATE ROLE` and `GRANT` statements once with `psql`

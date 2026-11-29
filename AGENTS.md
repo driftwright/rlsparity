@@ -188,4 +188,4 @@ Full examples are in the README sections named below.
   The shipped fixtures use the default alias only.
 - **Parallel workers.** Roles are cluster-wide. Create them once in a committed
   session fixture so per-test `ensure_roles` calls are read-only, or group the parity
-  tests on one worker. See the README section on parallel runs.
+  tests on one worker (`xdist_group`). See "Settings and roles" in the README.
