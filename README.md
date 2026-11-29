@@ -33,6 +33,49 @@ policies or view code, so it works with whatever your policies and views actuall
   [django-boundary](https://github.com/icvoss/django-boundary).
 - Not a black-box scanner. It needs your Django project and a PostgreSQL test database.
 
+## Quickstart in 5 minutes
+
+See the gap on a small multi-tenant notes app, then point the same check at
+your own project.
+
+1. Install the plugin and pytest-django. You also need a running PostgreSQL
+   server and a superuser role for the test connection, because `ensure_roles`
+   creates the two parity roles.
+
+```bash
+pip install rlsparity pytest-django
+```
+
+2. Clone this repository and run the example tests. The example reads the
+   `RLSPARITY_DB_*` environment variables, and the test connection must be a
+   superuser because `ensure_roles` creates the two parity roles. The exports
+   below match the Docker/CI defaults. If your server uses peer authentication
+   and already has a database named `rlsparity_test`, leave `USER`, `PASSWORD`,
+   `HOST` and `PORT` unset; set only `RLSPARITY_DB_NAME` if the name differs.
+   The [example README](examples/notes/README.md) also covers the editable
+   install.
+
+```bash
+git clone https://github.com/driftwright/rlsparity.git
+cd rlsparity/examples/notes
+export RLSPARITY_DB_NAME=rlsparity_test
+export RLSPARITY_DB_USER=postgres
+export RLSPARITY_DB_PASSWORD=postgres
+export RLSPARITY_DB_HOST=localhost
+export RLSPARITY_DB_PORT=5432
+python -m pytest -q
+```
+
+3. What you should see: the leaky detail and leaky list checks report `GAP`
+   because the view serves another tenant's note with RLS bypassed. The
+   matching correct views report `OK`. The run ends with
+   `4 cases checked: 2 gap, 0 stricter, 2 ok, 0 errored` and `4 passed`,
+   because the example asserts the GAPs.
+
+4. Now do this in your app. Follow [Install](#install) and
+   [Settings and roles](#settings-and-roles) to point the plugin at your test
+   database, then copy the shape of the example's `Case` and `ListCase` tests.
+
 ## Usage
 
 A condensed checklist for setting up and fixing checks is in [AGENTS.md](AGENTS.md).
