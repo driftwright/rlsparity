@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ensure_roles` now reads `pg_roles` and `pg_auth_members` and only creates,
+  alters or grants what is missing, so a correct committed setup issues no write
+  statements. A concurrent `CREATE ROLE` no longer fails with
+  `duplicate_object`. Because the roles are cluster-wide, the README now
+  explains how to create them once in a committed setup or keep parallel
+  `pytest-xdist` workers from contending.
 - The "table does not exist" precondition error now names the database alias it
   looked on, which points at the right connection for multi-database projects.
 - Models with a composite primary key now fail with a clear precondition error

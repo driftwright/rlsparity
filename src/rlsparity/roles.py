@@ -12,18 +12,59 @@ _ROLE_ATTRIBUTES = {
     BYPASS_ROLE: sql.SQL("NOLOGIN NOSUPERUSER BYPASSRLS"),
 }
 
+# (rolsuper, rolbypassrls, rolcanlogin) as read from pg_roles.
+_REQUIRED_ATTRIBUTES = {
+    ENFORCED_ROLE: (False, False, False),
+    BYPASS_ROLE: (False, True, False),
+}
+
+
+def _role_state(connection):
+    """Read the required roles and the current user's direct memberships."""
+    roles = list(_ROLE_ATTRIBUTES)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT rolname, rolsuper, rolbypassrls, rolcanlogin "
+            "FROM pg_roles WHERE rolname = ANY(%s)",
+            [roles],
+        )
+        existing = {row[0]: tuple(row[1:]) for row in cursor.fetchall()}
+
+        # pg_has_role() is always true for a superuser, so read the membership
+        # catalog directly to tell whether a GRANT is still missing.
+        cursor.execute(
+            "SELECT r.rolname FROM pg_auth_members m "
+            "JOIN pg_roles r ON r.oid = m.roleid "
+            "JOIN pg_roles u ON u.oid = m.member "
+            "WHERE u.rolname = current_user AND r.rolname = ANY(%s)",
+            [roles],
+        )
+        memberships = {row[0] for row in cursor.fetchall()}
+
+    return existing, memberships
+
+
+def _create_role(connection, role):
+    """Create ``role``, tolerating a concurrent CREATE ROLE for the same name."""
+    create = sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(role))
+    body = sql.SQL("BEGIN {}; EXCEPTION WHEN duplicate_object THEN NULL; END").format(create)
+    with connection.cursor() as cursor:
+        cursor.execute(sql.SQL("DO {}").format(sql.Literal(body.as_string(None))))
+
 
 def ensure_roles(connection):
     """Create and converge the RLS parity roles, granting both to current_user.
 
-    ``connection`` is a Django/psycopg connection with an open transaction. The
-    current user must be a PostgreSQL superuser; otherwise a RuntimeError is
-    raised before any role is created. Missing roles are created, then both
-    roles are ALTERed to their required attributes and granted to the current
-    user. Re-running is a no-op for an already-correct setup.
+    ``connection`` is a Django/psycopg connection, with or without an open
+    transaction. The current user must be a PostgreSQL superuser; otherwise a
+    RuntimeError is raised before any role is created. Missing roles are
+    created, then only the roles whose attributes are wrong are ALTERed and only
+    missing memberships are granted. Re-running a correct setup is read-only.
 
-    Requires an open transaction: CREATE/ALTER/GRANT are transactional, so the
-    roles disappear again when the enclosing test transaction rolls back.
+    Roles are cluster-wide. A correct, committed setup therefore lets parallel
+    test workers run this helper without taking role locks. A CREATE ROLE that
+    loses a race to another session reports duplicate_object, which is caught
+    and followed by the attribute and membership convergence.
     """
     with connection.cursor() as cursor:
         cursor.execute("SELECT current_user, rolsuper FROM pg_roles WHERE rolname = current_user")
@@ -35,16 +76,23 @@ def ensure_roles(connection):
             f"roles; current_user is {current_user!r}."
         )
 
-    for role, attributes in _ROLE_ATTRIBUTES.items():
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", [role])
-            if cursor.fetchone() is None:
-                cursor.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(role)))
+    existing, memberships = _role_state(connection)
 
-            cursor.execute(sql.SQL("ALTER ROLE {} {}").format(sql.Identifier(role), attributes))
-            cursor.execute(
-                sql.SQL("GRANT {} TO {}").format(sql.Identifier(role), sql.Identifier(current_user))
-            )
+    for role, attributes in _ROLE_ATTRIBUTES.items():
+        if role not in existing:
+            _create_role(connection, role)
+
+        if existing.get(role) != _REQUIRED_ATTRIBUTES[role]:
+            with connection.cursor() as cursor:
+                cursor.execute(sql.SQL("ALTER ROLE {} {}").format(sql.Identifier(role), attributes))
+
+        if role not in memberships:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    sql.SQL("GRANT {} TO {}").format(
+                        sql.Identifier(role), sql.Identifier(current_user)
+                    )
+                )
 
 
 @contextmanager

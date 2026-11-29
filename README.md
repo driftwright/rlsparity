@@ -89,6 +89,47 @@ The roles and grants are transactional, so they disappear when the test
 transaction rolls back. Depend on this fixture from each parity test, or make it
 `autouse=True`.
 
+These roles are cluster-wide: every test database in the cluster uses the same
+two roles, and locks taken inside one test database cannot serialise setup
+across workers. When a correct, committed setup already exists, `ensure_roles`
+only reads `pg_roles` and `pg_auth_members` and issues no `CREATE`, `ALTER` or
+`GRANT`, so parallel workers do not block each other.
+
+To get that state, create the roles once in a committed setup, for example with
+a session-scoped fixture (outside `django_db`, connections are in autocommit
+mode):
+
+```python
+@pytest.fixture(scope="session")
+def committed_roles(django_db_setup):
+    from django.db import connections
+
+    ensure_roles(connections["default"])
+```
+
+Run the equivalent `CREATE ROLE` and `GRANT` statements once with `psql`
+instead if you prefer. Do not mark that fixture with
+`@pytest.mark.django_db`: its changes must commit. Per-test `ensure_roles`
+calls then only read the roles.
+
+Without a committed setup, each test transaction creates and rolls back the
+roles. Parallel workers can then block on the role rows or race on `CREATE
+ROLE`, so keep the parity tests on one worker:
+
+```python
+@pytest.mark.xdist_group("rlsparity")
+def test_notes_list(rlsparity, rls_roles, alice):
+    ...
+```
+
+```bash
+pytest -n auto --dist loadgroup
+```
+
+`--dist loadgroup` sends every test carrying the same `xdist_group` value to the
+same worker; it does not choose a particular worker. Tests without the marker
+are still distributed normally.
+
 This grant block is the manual fallback. `missing_grants` writes the same
 statements from your cases, see the next section.
 
