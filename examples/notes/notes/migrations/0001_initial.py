@@ -1,6 +1,6 @@
+import django.db.models.deletion
 from django.conf import settings
 from django.db import migrations, models
-import django.db.models.deletion
 
 
 class Migration(migrations.Migration):
@@ -26,9 +26,7 @@ class Migration(migrations.Migration):
                 ("name", models.CharField(max_length=80)),
                 (
                     "members",
-                    models.ManyToManyField(
-                        related_name="tenants", to=settings.AUTH_USER_MODEL
-                    ),
+                    models.ManyToManyField(related_name="tenants", to=settings.AUTH_USER_MODEL),
                 ),
             ],
             options={},

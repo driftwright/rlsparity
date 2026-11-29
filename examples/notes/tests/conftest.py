@@ -5,9 +5,9 @@ from types import SimpleNamespace
 import pytest
 from django.contrib.auth.models import User
 from django.db import connection, connections
+from notes.models import Note, Tenant
 from psycopg import sql
 
-from notes.models import Note, Tenant
 from rlsparity import BYPASS_ROLE, ENFORCED_ROLE, ensure_roles
 
 
@@ -58,8 +58,12 @@ def notes_setup(settings, db, committed_roles):
     bob_note = Note.objects.create(tenant=bravo, author=bob, title="Bravo plan")
 
     return SimpleNamespace(
-        acme=acme, bravo=bravo, alice=alice, bob=bob,
-        alice_note=alice_note, bob_note=bob_note,
+        acme=acme,
+        bravo=bravo,
+        alice=alice,
+        bob=bob,
+        alice_note=alice_note,
+        bob_note=bob_note,
     )
 
 
