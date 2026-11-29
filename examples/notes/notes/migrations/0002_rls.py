@@ -11,8 +11,10 @@ POLICIES = [
     ),
     (
         "notes_note_tenant_update",
-        "FOR UPDATE USING (current_setting('app.tenant_id', true) = tenant_id::text) "
-        "WITH CHECK (current_setting('app.tenant_id', true) = tenant_id::text)",
+        (
+            "FOR UPDATE USING (current_setting('app.tenant_id', true) = tenant_id::text) "
+            "WITH CHECK (current_setting('app.tenant_id', true) = tenant_id::text)"
+        ),
     ),
     (
         "notes_note_tenant_delete",
@@ -30,10 +32,7 @@ class Migration(migrations.Migration):
         migrations.RunSQL(
             sql=[
                 "ALTER TABLE notes_note ENABLE ROW LEVEL SECURITY",
-                *[
-                    f"CREATE POLICY {name} ON notes_note {clause}"
-                    for name, clause in POLICIES
-                ],
+                *[f"CREATE POLICY {name} ON notes_note {clause}" for name, clause in POLICIES],
             ],
             reverse_sql=[
                 *[f"DROP POLICY IF EXISTS {name} ON notes_note" for name, _ in POLICIES],
