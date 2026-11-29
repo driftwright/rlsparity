@@ -347,44 +347,28 @@ def test_an_anonymous_principal_keeps_its_label_in_an_error():
     assert unlabelled_dict["principal"] == "anonymous"
 
 
-def test_summary_table_renders_a_detail_gap():
+def test_summary_table_renders_and_aligns_rows():
     gap = compare(
         True, False, url="/notes/1/", principal="bob", method="GET",
         view_status=200, model="notes.Note", pk=1,
     )  # fmt: skip
-
-    assert summary_table([gap]) == [
-        "RESULT  KIND    METHOD  URL        PRINCIPAL  VIEW           POLICY",
-        "GAP     detail  GET     /notes/1/  bob        allowed (200)  hidden",
-    ]
-
-
-def test_summary_table_renders_a_list_stricter():
     stricter = compare_ids(
         [1], [1, 2], url="/notes/", principal="alice", method="GET",
         view_status=200, model="notes.Note",
     )  # fmt: skip
 
-    assert summary_table([stricter]) == [
-        "RESULT    KIND  METHOD  URL      PRINCIPAL  VIEW  POLICY",
-        "STRICTER  list  GET     /notes/  alice      1 id  2 ids",
+    assert summary_table([gap, stricter]) == [
+        "RESULT    KIND    METHOD  URL        PRINCIPAL  VIEW           POLICY",
+        "GAP       detail  GET     /notes/1/  bob        allowed (200)  hidden",
+        "STRICTER  list    GET     /notes/    alice      1 id           2 ids",
     ]
 
 
-def test_summary_table_uses_singular_id_for_one():
-    finding = compare_ids([1], [1], url="/notes/", principal="alice", method="GET")
-
-    lines = summary_table([finding], include_ok=True)
-
-    assert lines[1].endswith("1 id  1 id")
-
-
-def test_summary_table_uses_plural_ids_for_zero():
-    finding = compare_ids([], [], url="/notes/", principal="alice", method="GET")
-
-    lines = summary_table([finding], include_ok=True)
-
-    assert lines[1].endswith("0 ids  0 ids")
+def test_summary_table_uses_the_right_id_word():
+    cases = [([1], [1], "1 id  1 id"), ([], [], "0 ids  0 ids"), ([1, 2], [1], "2 ids  1 id")]
+    for view_ids, visible_ids, expected in cases:
+        finding = compare_ids(view_ids, visible_ids, url="/notes/", principal="alice", method="GET")
+        assert summary_table([finding], include_ok=True)[1].endswith(expected)
 
 
 def test_summary_table_omits_ok_rows_unless_requested():
@@ -394,18 +378,14 @@ def test_summary_table_omits_ok_rows_unless_requested():
     )  # fmt: skip
 
     assert summary_table([finding]) == []
-
-    lines = summary_table([finding], include_ok=True)
-    assert len(lines) == 2
-    assert lines[1].startswith("OK      write:update  PATCH   /notes/1/")
-    assert lines[1].endswith("allowed (204)  allowed")
+    line = summary_table([finding], include_ok=True)[1]
+    assert line.startswith("OK      write:update  PATCH   /notes/1/")
+    assert line.endswith("allowed (204)  allowed")
 
 
 def test_summary_table_renders_an_error_record():
     case = error_case()
-
     lines = summary_table([(case, RuntimeError("row 999 is not visible"))])
-
     assert len(lines) == 2
     assert lines[1].split() == ["ERROR", "detail", "GET", "/notes/999/", "bob", "-", "-"]
 
@@ -436,43 +416,34 @@ class Reporter:
         self.lines.append(line)
 
 
-def test_summary_prints_the_table_after_the_count_line():
-    finding = compare(
-        True, False, url="/gap/", method="GET", principal="bob",
-        view_status=200, model="m.Note", pk=1,
-    )  # fmt: skip
-    FINDINGS.append(finding)
-    RECORDS.append(finding)
+def summary_lines(*findings):
+    FINDINGS.extend(findings)
+    RECORDS.extend(findings)
     try:
         reporter = Reporter()
         pytest_terminal_summary(reporter)
-
-        assert reporter.lines[0] == "rlsparity"
-        assert reporter.lines[1] == "1 cases checked: 1 gap, 0 stricter, 0 ok, 0 errored"
-        assert reporter.lines[2].split() == [
-            "RESULT", "KIND", "METHOD", "URL", "PRINCIPAL", "VIEW", "POLICY",
-        ]  # fmt: skip
-        assert reporter.lines[3].startswith("GAP")
+        return reporter.lines
     finally:
         FINDINGS.clear()
         RECORDS.clear()
+
+
+def test_summary_prints_the_table_after_the_count_line():
+    lines = summary_lines(
+        compare(
+            True, False, url="/gap/", method="GET", principal="bob",
+            view_status=200, model="m.Note", pk=1,
+        )
+    )  # fmt: skip
+    assert lines[0] == "rlsparity"
+    assert lines[1] == "1 cases checked: 1 gap, 0 stricter, 0 ok, 0 errored"
+    assert lines[2].split() == ["RESULT", "KIND", "METHOD", "URL", "PRINCIPAL", "VIEW", "POLICY"]
+    assert lines[3].startswith("GAP")
 
 
 def test_summary_prints_no_table_for_only_ok_records():
-    finding = compare(True, True, url="/ok/")
-    FINDINGS.append(finding)
-    RECORDS.append(finding)
-    try:
-        reporter = Reporter()
-        pytest_terminal_summary(reporter)
-
-        assert reporter.lines == [
-            "rlsparity",
-            "1 cases checked: 0 gap, 0 stricter, 1 ok, 0 errored",
-        ]
-    finally:
-        FINDINGS.clear()
-        RECORDS.clear()
+    lines = summary_lines(compare(True, True, url="/ok/"))
+    assert lines == ["rlsparity", "1 cases checked: 0 gap, 0 stricter, 1 ok, 0 errored"]
 
 
 def test_order_grants_deduplicates_and_sorts():
