@@ -1,5 +1,6 @@
 """Pytest plugin providing the ``rlsparity`` fixture."""
 
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from typing import Any
 
@@ -50,19 +51,19 @@ RECORDS: list[Record] = []
 MISSING_GRANTS: list[Grant] = []
 
 
-def _principal(principal):
+def _principal(principal: Any) -> Any:
     """Treat an ``AnonymousUser`` exactly like ``Principal(None)``, keeping the label."""
     if getattr(principal.user, "is_anonymous", False) is True:
         return replace(principal, user=None)
     return principal
 
 
-def _method(case):
+def _method(case: Any) -> str:
     method = getattr(case, "method", "GET") or "GET"
     return method.upper() if isinstance(method, str) else "GET"
 
 
-def _operation(case):
+def _operation(case: Any) -> str:
     """Resolve the write operation, defaulting from the request method."""
     operation = getattr(case, "operation", None) or OPERATIONS.get(_method(case))
     if operation not in ("insert", "update", "delete"):
@@ -70,12 +71,12 @@ def _operation(case):
     return operation
 
 
-def _error_message(case, error):
+def _error_message(case: Any, error: BaseException) -> str:
     """Format the two-line ERROR text used by the terminal summary."""
     return error_case_message(case, error)
 
 
-def _id_extractor(ids):
+def _id_extractor(ids: Any) -> Callable[[Any], list[Any]]:
     """Return a response-to-ids callable for a dotted path or a callable."""
     if callable(ids):
         return ids
@@ -83,7 +84,7 @@ def _id_extractor(ids):
     return lambda response: _walk_path(response.json(), parts)
 
 
-def _walk_path(value, parts):
+def _walk_path(value: Any, parts: list[str]) -> list[Any]:
     """Walk a dotted path over decoded JSON; ``*`` iterates a list."""
     if not parts:
         return [value]
@@ -101,7 +102,7 @@ def _walk_path(value, parts):
     return _walk_path(value[head], rest)
 
 
-def _normalise_ids(model, ids):
+def _normalise_ids(model: Any, ids: Iterable[Any]) -> list[Any]:
     """Convert view ids to the model pk type so they compare with database values."""
     to_python = model._meta.pk.to_python
     return [to_python(value) for value in ids]
@@ -110,7 +111,11 @@ def _normalise_ids(model, ids):
 class ParityFailure(AssertionError):
     """A parity check found a failing case, or a case could not be checked."""
 
-    def __init__(self, *findings, errors=()):
+    def __init__(
+        self,
+        *findings: Finding | ListFinding | WriteFinding,
+        errors: Iterable[tuple[Any, BaseException]] = (),
+    ) -> None:
         self.findings = list(findings)
         self.errors = list(errors)
         blocks = [finding.message for finding in self.findings if finding.is_failure]
@@ -126,13 +131,20 @@ class ParityChecker:
     table. Preconditions only verify the checked table.
     """
 
-    def __init__(self, client, connection, config):
+    def __init__(self, client: Any, connection: Any, config: Mapping[str, Any]) -> None:
         self.client = client
         self.connection = connection
         self.config = config
         self._checked_tables: set[tuple[Any, Any]] | None = None
 
-    def _preconditions(self, conn, model, pk=None, context=None, user=None):
+    def _preconditions(
+        self,
+        conn: Any,
+        model: Any,
+        pk: Any = None,
+        context: Any = None,
+        user: Any = None,
+    ) -> None:
         """Run the table checks at most once per table inside ``check_all``."""
         memo = self._checked_tables
         key = (conn.alias, model._meta.db_table)
@@ -143,7 +155,7 @@ class ParityChecker:
         elif pk is not None:
             check_row_precondition(conn, model, pk, context=context, user=user)
 
-    def missing_grants(self, cases, extra_tables=()):
+    def missing_grants(self, cases: Iterable[Any], extra_tables: Iterable[str] = ()) -> list[Grant]:
         """Return the grants the parity roles still need for these cases.
 
         Uses the checker's connection and executes nothing.
@@ -152,7 +164,7 @@ class ParityChecker:
         MISSING_GRANTS.extend(grants)
         return grants
 
-    def check(self, case):
+    def check(self, case: Any) -> Finding | ListFinding | WriteFinding:
         """Check one case, return its finding, and raise ParityFailure on a GAP.
 
         Accepts a ``Case``, ``ListCase`` or ``WriteCase``. The client is logged
@@ -205,7 +217,7 @@ class ParityChecker:
             raise ParityFailure(finding)
         return finding
 
-    def _check_write(self, case):
+    def _check_write(self, case: Any) -> WriteFinding:
         """Check one write case: compare the view write with the policy write."""
         config = self.config
         context = config.get("context")
@@ -246,7 +258,7 @@ class ParityChecker:
             raise ParityFailure(finding)
         return finding
 
-    def _check_list(self, case):
+    def _check_list(self, case: Any) -> ListFinding:
         """Check one list case: compare the ids the view returns with the policy."""
         config = self.config
         context = config.get("context")
@@ -282,14 +294,15 @@ class ParityChecker:
             raise ParityFailure(finding)
         return finding
 
-    def check_all(self, cases):
+    def check_all(self, cases: Iterable[Any]) -> list[Finding | ListFinding | WriteFinding]:
         """Run every case and return their findings, raising once at the end.
 
         Each case gets its own savepoint. A ParityFailure records its failing
         findings; any other exception is recorded as an error for its case, and
         the run continues with the next case.
         """
-        findings, errors = [], []
+        findings: list[Finding | ListFinding | WriteFinding] = []
+        errors: list[tuple[Any, BaseException]] = []
         self._checked_tables = set()
         try:
             for case in cases:
@@ -311,7 +324,7 @@ class ParityChecker:
         return findings
 
 
-def pytest_addoption(parser):
+def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--rlsparity-report",
         action="store",
@@ -321,21 +334,21 @@ def pytest_addoption(parser):
     )
 
 
-def pytest_sessionstart(session):
+def pytest_sessionstart(session: pytest.Session) -> None:
     FINDINGS.clear()
     ERRORS.clear()
     RECORDS.clear()
     MISSING_GRANTS.clear()
 
 
-def pytest_sessionfinish(session, exitstatus):
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     path = session.config.getoption("--rlsparity-report")
     if not path:
         return
     write_report(path, build_report(RECORDS, MISSING_GRANTS))
 
 
-def pytest_terminal_summary(terminalreporter):
+def pytest_terminal_summary(terminalreporter: Any) -> None:
     if not FINDINGS and not ERRORS:
         return
 
@@ -359,12 +372,12 @@ def pytest_terminal_summary(terminalreporter):
 
 
 @pytest.fixture
-def rlsparity(db, client):
+def rlsparity(db: Any, client: Any) -> ParityChecker:
     return ParityChecker(client, connection, getattr(settings, "RLSPARITY", {}))
 
 
 @pytest.fixture
-def rlsparity_api(db):
+def rlsparity_api(db: Any) -> Any:
     from rlsparity.drf import api_parity_checker
 
     return api_parity_checker(connection, getattr(settings, "RLSPARITY", {}))
