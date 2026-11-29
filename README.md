@@ -436,6 +436,23 @@ def test_correct_view_matches_the_policy(rlsparity, rls_roles, bob, note_of_alic
 `check` returns a `Finding` and raises `ParityFailure` for a failing case.
 `check_all([...])` runs several cases and raises once at the end.
 
+To check every principal against every row, build the cases with `case_matrix`
+instead of writing each one by hand. This catches cross-tenant reads that a
+hand-picked case would miss:
+
+```python
+from rlsparity import Principal, case_matrix
+
+findings = rlsparity.check_all(
+    case_matrix(
+        [Principal(alice, label="alice"), Principal(bob, label="bob")],
+        model=Note,
+        pks=[note_of_alice.pk, note_of_bob.pk],
+        url="/notes/{pk}/",
+    )
+)
+```
+
 `Case` defaults to `method="GET"`. For a create, update or delete endpoint, use
 `WriteCase` (see below). Non-GET requests are rolled back.
 

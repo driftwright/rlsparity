@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The package now ships type information (`py.typed`) and is checked with mypy,
   which CI now runs on every pull request.
+- `case_matrix` builds a detail case for every principal and row.
 
 ### Changed
 
