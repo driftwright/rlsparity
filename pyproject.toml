@@ -19,6 +19,7 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Security",
     "Topic :: Software Development :: Testing",
+    "Typing :: Typed",
 ]
 dependencies = [
     "Django>=4.2",
@@ -29,6 +30,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["djangorestframework>=3.14", "pytest-django>=4.5", "pyyaml>=6", "ruff==0.17.6"]
 drf = ["djangorestframework>=3.14"]
+typing = ["mypy>=1.10", "django-stubs>=4.2"]
 
 [project.urls]
 Homepage = "https://github.com/driftwright/rlsparity"
@@ -42,6 +44,23 @@ packages = ["src/rlsparity"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.mypy]
+files = ["src/rlsparity"]
+python_version = "3.10"
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+strict_equality = true
+
+[[tool.mypy.overrides]]
+module = ["rest_framework.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["rlsparity.compare"]
+disallow_untyped_defs = true
 
 [tool.ruff]
 line-length = 100

@@ -1,13 +1,24 @@
 """Pytest plugin providing the ``rlsparity`` fixture."""
 
 from dataclasses import replace
+from typing import Any
 
 import pytest
 from django.conf import settings
 from django.db import connection, transaction
 
-from rlsparity.compare import GAP, OK, STRICTER, compare, compare_ids, compare_write
-from rlsparity.grants import missing_grants
+from rlsparity.compare import (
+    GAP,
+    OK,
+    STRICTER,
+    Finding,
+    ListFinding,
+    WriteFinding,
+    compare,
+    compare_ids,
+    compare_write,
+)
+from rlsparity.grants import Grant, missing_grants
 from rlsparity.labels import principal_label
 from rlsparity.preconditions import MissingGrants, check_preconditions, check_write_privilege
 from rlsparity.probes import (
@@ -19,12 +30,12 @@ from rlsparity.probes import (
     visible_ids,
     write_allowed,
 )
-from rlsparity.report import build_report, error_case_message, write_report
+from rlsparity.report import Record, build_report, error_case_message, write_report
 
-FINDINGS = []
-ERRORS = []
-RECORDS = []
-MISSING_GRANTS = []
+FINDINGS: list[Finding | ListFinding | WriteFinding] = []
+ERRORS: list[tuple[Any, BaseException]] = []
+RECORDS: list[Record] = []
+MISSING_GRANTS: list[Grant] = []
 OPERATIONS = {"POST": "insert", "PUT": "update", "PATCH": "update", "DELETE": "delete"}
 
 

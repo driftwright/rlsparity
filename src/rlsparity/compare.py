@@ -5,6 +5,7 @@ enforced role. Only those two booleans decide the verdict. Everything else on
 ``Finding`` is case context used for reporting.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -58,7 +59,7 @@ class Finding:
         """Only a GAP is a test failure; STRICTER and OK are not."""
         return self.verdict == GAP
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         expected = verdict(self.view_allowed, self.row_visible)
         if self.verdict != expected:
             raise ValueError(
@@ -134,7 +135,7 @@ def compare(
     )
 
 
-def _ids_verdict(view_ids: set, visible_ids: set) -> str:
+def _ids_verdict(view_ids: set[Any], visible_ids: set[Any]) -> str:
     if view_ids - visible_ids:
         return GAP
     if visible_ids - view_ids:
@@ -148,14 +149,14 @@ class ListFinding:
 
     verdict: str
     url: str
-    view_ids: list
-    visible_ids: list
+    view_ids: list[Any]
+    visible_ids: list[Any]
     method: str | None = None
     principal: str | None = None
     view_status: int | None = None
     model: str | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         self.view_ids = sorted(self.view_ids)
         self.visible_ids = sorted(self.visible_ids)
         expected = _ids_verdict(set(self.view_ids), set(self.visible_ids))
@@ -166,12 +167,12 @@ class ListFinding:
             )
 
     @property
-    def leaked(self) -> list:
+    def leaked(self) -> list[Any]:
         """Ids the view returns that the policy hides, sorted."""
         return sorted(set(self.view_ids) - set(self.visible_ids))
 
     @property
-    def omitted(self) -> list:
+    def omitted(self) -> list[Any]:
         """Ids the policy allows that the view omits, sorted."""
         return sorted(set(self.visible_ids) - set(self.view_ids))
 
@@ -219,8 +220,8 @@ class ListFinding:
 
 
 def compare_ids(
-    view_ids,
-    visible_ids,
+    view_ids: Iterable[Any],
+    visible_ids: Iterable[Any],
     *,
     url: str,
     principal: str | None = None,
@@ -262,7 +263,7 @@ class WriteFinding:
         """Only a GAP is a test failure; STRICTER and OK are not."""
         return self.verdict == GAP
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         expected = verdict(self.view_allowed, self.policy_allowed)
         if self.verdict != expected:
             raise ValueError(
