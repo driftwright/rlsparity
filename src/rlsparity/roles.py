@@ -102,9 +102,11 @@ def as_role(connection, role, context=None, user=None):
     Contract:
 
     1. An open transaction is required (``@pytest.mark.django_db`` provides
-       one). ``SET LOCAL ROLE`` is a silent no-op outside a transaction, so
-       this helper re-reads ``current_user`` and raises a RuntimeError if the
-       switch did not happen.
+       one). ``SET LOCAL ROLE`` is a silent no-op outside a transaction. A
+       Django connection is checked before switching: it must be in an atomic
+       block or have autocommit disabled, otherwise a RuntimeError is raised
+       before any SQL runs. Other connections are switched first and then
+       checked by re-reading ``current_user``.
     2. If ``context`` is given, it is called as ``context(cursor, user)`` after
        the switch, inside ``role``. ``user`` is forwarded verbatim and is
        otherwise opaque. ``context`` should apply settings with ``SET LOCAL``
@@ -118,17 +120,31 @@ def as_role(connection, role, context=None, user=None):
     6. Blocks do not nest. ``session_user`` never changes (a PostgreSQL
        ``SET ROLE`` limit).
     """
+    in_atomic_block = getattr(connection, "in_atomic_block", None)
+    get_autocommit = getattr(connection, "get_autocommit", None)
+    is_django = in_atomic_block is not None or get_autocommit is not None
+
+    if is_django and not in_atomic_block and (get_autocommit is None or get_autocommit()):
+        raise RuntimeError(
+            f"rlsparity.as_role could not switch current_user to {role!r}; "
+            "SET LOCAL ROLE needs an open transaction, such as the one provided by "
+            "@pytest.mark.django_db."
+        )
+
     with connection.cursor() as cursor:
         cursor.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(role)))
-        cursor.execute("SELECT current_user")
-        current_user = cursor.fetchone()[0]
 
-    if current_user != role:
-        raise RuntimeError(
-            f"rlsparity.as_role could not switch current_user to {role!r} (still "
-            f"{current_user!r}); SET LOCAL ROLE needs an open transaction, such as the "
-            "one provided by @pytest.mark.django_db."
-        )
+    if not is_django:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT current_user")
+            current_user = cursor.fetchone()[0]
+
+        if current_user != role:
+            raise RuntimeError(
+                f"rlsparity.as_role could not switch current_user to {role!r} (still "
+                f"{current_user!r}); SET LOCAL ROLE needs an open transaction, such as "
+                "the one provided by @pytest.mark.django_db."
+            )
 
     if context is not None:
         with connection.cursor() as cursor:

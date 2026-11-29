@@ -210,6 +210,42 @@ def test_as_role_exit_contract(roles):
     assert guc_after == "7"
 
 
+@pytest.mark.django_db(transaction=True)
+def test_as_role_requires_open_transaction():
+    # transaction=True runs this body in autocommit, outside any atomic block.
+    assert connection.in_atomic_block is False
+    assert connection.get_autocommit() is True
+
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT session_user")
+        session_user = cursor.fetchone()[0]
+
+    with pytest.raises(RuntimeError, match="open transaction"), as_role(connection, ENFORCED_ROLE):
+        pass
+
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT current_user")
+        assert cursor.fetchone()[0] == session_user
+
+
+def test_as_role_issues_only_set_and_reset(roles):
+    statements = []
+
+    def collect(execute, statement, params, many, context):
+        statements.append(statement if isinstance(statement, str) else statement.as_string(None))
+        return execute(statement, params, many, context)
+
+    with connection.execute_wrapper(collect), as_role(connection, ENFORCED_ROLE):
+        pass
+
+    assert not any(
+        re.search(r"SELECT\s+current_user", statement, re.IGNORECASE) for statement in statements
+    ), statements
+    assert len(statements) == 2, statements
+    assert re.match(r"SET LOCAL ROLE", statements[0], re.IGNORECASE), statements
+    assert statements[1].upper() == "RESET ROLE", statements
+
+
 def test_ensure_roles_requires_superuser(db):
     temp_role = f"rlsparity_nosuper_{uuid.uuid4().hex[:12]}"
     with connection.cursor() as cursor:

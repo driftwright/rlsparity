@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Property-based tests cover the verdict logic (truth table, swap symmetry,
   list-versus-detail consistency, report counts).
 
+### Changed
+
+- Each role switch issues one fewer database round trip: `as_role` now checks
+  the transaction state from the Django connection instead of re-reading
+  `current_user`, which removes four statements from a detail check.
+
 ### Documentation
 
 - Add a runnable multi-tenant notes example under `examples/notes/` and a
