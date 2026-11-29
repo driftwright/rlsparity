@@ -7,8 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `ParityChecker` is exported from the package top level, and the README has a
+  "Multiple databases" section showing how to check a model on a non-default
+  connection alias. The `rlsparity` and `rlsparity_api` fixtures still use the
+  default alias only.
+
 ### Fixed
 
+- The "table does not exist" precondition error now names the database alias it
+  looked on, which points at the right connection for multi-database projects.
 - Models with a composite primary key now fail with a clear precondition error
   that names the table and says composite primary keys are not supported,
   instead of raising a `TypeError` from the precondition checks or the policy

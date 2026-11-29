@@ -248,6 +248,41 @@ def test_correct_view_matches_the_policy(rlsparity, rls_roles, bob, note_of_alic
 `Case` defaults to `method="GET"`. For a create, update or delete endpoint, use
 `WriteCase` (see below). Non-GET requests are rolled back.
 
+### Multiple databases
+
+The `rlsparity` and `rlsparity_api` fixtures always use Django's default
+database connection. To check a model on another alias, build a `ParityChecker`
+with that connection:
+
+```python
+import pytest
+from django.conf import settings
+from django.db import connections
+from django.test import Client
+
+from rlsparity import Case, ParityChecker, Principal
+
+
+@pytest.mark.django_db(databases=["default", "other"])
+def test_note_on_the_other_database(alice, note_of_alice):
+    checker = ParityChecker(Client(), connections["other"], settings.RLSPARITY)
+    finding = checker.check(
+        Case(
+            principal=Principal(alice, label="alice"),
+            url=f"/notes/{note_of_alice.pk}/",
+            model=Note,
+            pk=note_of_alice.pk,
+        )
+    )
+
+    assert finding.verdict == "OK"
+```
+
+List both aliases in `databases` so Django wraps each one in the test
+transaction and rolls it back. The checker uses the connection you pass for its
+preconditions and policy probes. The view still reads whichever database your
+router sends it to, so point the model at the same alias in the router.
+
 ### List endpoints
 
 A detail check names one row. A list check compares the set of ids a list
