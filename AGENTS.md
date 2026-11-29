@@ -6,6 +6,9 @@
 - A view that serves a row, id or write the policy hides is a **GAP** and fails the check.
 - A view that hides what the policy allows is **STRICTER** and does not fail; a matching allow or deny is **OK**.
 
+For a runnable end-to-end example and a five-minute walkthrough, see
+[`examples/notes/`](examples/notes/) and the [Quickstart](README.md#quickstart-in-5-minutes).
+
 ## Install and minimal setup
 
 1. Install the plugin, pytest-django and the DRF extra if you use Django REST framework:
