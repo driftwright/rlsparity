@@ -19,12 +19,11 @@ from rlsparity.compare import (
     compare_write,
 )
 from rlsparity.grants import Grant, missing_grants
-from rlsparity.identifiers import single_pk_column
 from rlsparity.labels import principal_label
 from rlsparity.preconditions import (
     MissingGrants,
+    check_preconditions,
     check_row_precondition,
-    check_table_preconditions,
     check_write_privilege,
 )
 from rlsparity.probes import (
@@ -135,15 +134,13 @@ class ParityChecker:
 
     def _preconditions(self, conn, model, pk=None, context=None, user=None):
         """Run the table checks at most once per table inside ``check_all``."""
-        if pk is None:
-            single_pk_column(model._meta)
         memo = self._checked_tables
         key = (conn.alias, model._meta.db_table)
         if memo is None or key not in memo:
-            check_table_preconditions(conn, model)
+            check_preconditions(conn, model, pk, context=context, user=user)
             if memo is not None:
                 memo.add(key)
-        if pk is not None:
+        elif pk is not None:
             check_row_precondition(conn, model, pk, context=context, user=user)
 
     def missing_grants(self, cases, extra_tables=()):

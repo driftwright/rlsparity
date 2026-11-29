@@ -84,16 +84,20 @@ def check_preconditions(
     """
     if pk is None:
         single_pk_column(model._meta)
-    check_table_preconditions(connection, model)
-    if pk is not None:
-        check_row_precondition(connection, model, pk, context=context, user=user)
+        check_table_preconditions(connection, model)
+    else:
+        check_table_preconditions(connection, model, bypass_select=False)
+        check_row_precondition(
+            connection, model, pk, context=context, user=user, bypass_select=True
+        )
 
 
-def check_table_preconditions(connection: Any, model: Any) -> None:
+def check_table_preconditions(connection: Any, model: Any, *, bypass_select: bool = True) -> None:
     """Return None when the table-level preconditions hold.
 
     These checks depend only on the table and the parity roles, so a
-    ``check_all`` run can do them once per table.
+    ``check_all`` run can do them once per table. ``bypass_select=False`` skips
+    the bypass-role check when :func:`check_row_precondition` will run it.
     """
     table = model._meta.db_table
 
@@ -107,8 +111,9 @@ def check_table_preconditions(connection: Any, model: Any) -> None:
         _check_can_select(connection, ENFORCED_ROLE, table)
         _check_row_security_active(connection, table, table_info)
 
-    with as_role(connection, BYPASS_ROLE):
-        _check_can_select(connection, BYPASS_ROLE, table)
+    if bypass_select:
+        with as_role(connection, BYPASS_ROLE):
+            _check_can_select(connection, BYPASS_ROLE, table)
 
 
 def check_row_precondition(
@@ -117,12 +122,20 @@ def check_row_precondition(
     pk: Any,
     context: Any = None,
     user: Any = None,
+    *,
+    bypass_select: bool = False,
 ) -> None:
-    """Raise NegativeControlFailed when the bypass role cannot see the row."""
+    """Raise NegativeControlFailed when the bypass role cannot see the row.
+
+    ``bypass_select=True`` also checks the bypass role's SELECT grant in the same
+    role switch, before reading the row.
+    """
     table = model._meta.db_table
     pk_column = single_pk_column(model._meta)
 
     with as_role(connection, BYPASS_ROLE, context=context, user=user):
+        if bypass_select:
+            _check_can_select(connection, BYPASS_ROLE, table)
         _check_row_visible(connection, table, pk_column, pk)
 
 

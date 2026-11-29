@@ -971,6 +971,16 @@ def test_check_all_reports_a_table_precondition_failure_for_every_case(setup, ch
     assert [type(error) for _, error in info.value.errors] == [RLSNotActive] * 3
 
 
+def test_plain_detail_check_keeps_the_original_role_switches(setup):
+    checked_case = case(Principal(setup.alice, label="alice"), "/allow/1/", 1)
+
+    _, queries = _run_collecting_queries(
+        lambda: setup.make(context=set_user_id).check(checked_case)
+    )
+
+    assert sum("SET LOCAL ROLE" in query for query in queries) == 4
+
+
 def test_separate_checks_each_run_table_preconditions(setup):
     checker = setup.make(context=set_user_id)
     checked_case = case(Principal(setup.alice, label="alice"), "/allow/1/", 1)
