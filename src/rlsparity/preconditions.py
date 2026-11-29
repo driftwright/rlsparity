@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 from psycopg import sql
 
-from rlsparity.identifiers import quoted_table, table_hint, table_parts
+from rlsparity.identifiers import quoted_table, single_pk_column, table_hint, table_parts
 from rlsparity.roles import BYPASS_ROLE, ENFORCED_ROLE, as_role
 
 
@@ -76,7 +76,7 @@ def check_preconditions(connection, model, pk=None, context=None, user=None):
     With no ``pk`` only the table-level checks run, for list cases.
     """
     table = model._meta.db_table
-    pk_column = model._meta.pk.column
+    pk_column = single_pk_column(model._meta)
 
     _check_role_attributes(connection)
     table_info = _fetch_table_info(connection, table)

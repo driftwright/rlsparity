@@ -11,6 +11,7 @@ from rlsparity import (
     NegativeControlFailed,
     PolicyUsesDatabaseUser,
     PreconditionError,
+    Principal,
     RLSNotActive,
     RoleHasBypassRLS,
     RoleMissingWriteGrant,
@@ -19,6 +20,10 @@ from rlsparity import (
     check_write_privilege,
     ensure_roles,
 )
+from rlsparity.identifiers import single_pk_column
+from rlsparity.probes import row_visible, visible_ids, write_allowed
+
+COMPOSITE_TABLE = "rlsparity_composite_note"
 
 
 @pytest.fixture
@@ -40,6 +45,34 @@ def notes(roles):
             pk=SimpleNamespace(column="id"),
         )
     )
+
+
+def composite_model(db_table=COMPOSITE_TABLE):
+    return SimpleNamespace(
+        _meta=SimpleNamespace(
+            db_table=db_table,
+            pk=SimpleNamespace(column=None, columns=("tenant_id", "note_id")),
+        )
+    )
+
+
+@pytest.fixture
+def composite_notes(roles):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL(
+                "CREATE TABLE {table} (tenant_id integer, note_id integer, owner_id integer);"
+                "ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;"
+                "CREATE POLICY allow_all ON {table} FOR SELECT USING (true);"
+                "GRANT SELECT, UPDATE ON {table} TO {enforced}, {bypass};"
+                "INSERT INTO {table} VALUES (1, 2, 1)"
+            ).format(
+                table=sql.Identifier(COMPOSITE_TABLE),
+                enforced=sql.Identifier(ENFORCED_ROLE),
+                bypass=sql.Identifier(BYPASS_ROLE),
+            )
+        )
+    return composite_model()
 
 
 def test_happy_path_returns_none_and_forwards_context(notes):
@@ -307,6 +340,43 @@ def test_exception_hierarchy_is_exported():
         RoleMissingWriteGrant,
     ):
         assert issubclass(error, PreconditionError)
+
+
+def test_single_pk_column_returns_the_model_column(notes):
+    assert single_pk_column(notes._meta) == "id"
+
+
+def test_single_pk_column_rejects_a_composite_primary_key(composite_notes):
+    with pytest.raises(PreconditionError, match="composite primary key") as info:
+        single_pk_column(composite_notes._meta)
+
+    message = str(info.value)
+    assert "not supported" in message
+    assert COMPOSITE_TABLE in message
+
+
+@pytest.mark.parametrize("pk", [None, (1, 2)])
+def test_composite_pk_fails_preconditions_with_a_clear_error(composite_notes, pk):
+    with pytest.raises(PreconditionError, match="composite primary key") as info:
+        check_preconditions(connection, composite_notes, pk)
+
+    assert "not supported" in str(info.value)
+
+
+@pytest.mark.parametrize(
+    "probe",
+    [
+        lambda model: row_visible(model, (1, 2), Principal(None), connection=connection),
+        lambda model: visible_ids(model, Principal(None), connection=connection),
+        lambda model: write_allowed(
+            model, "update", (1, 2), {"owner_id": 2}, Principal(None), connection=connection
+        ),
+    ],
+    ids=["row_visible", "visible_ids", "write_allowed"],
+)
+def test_composite_pk_fails_policy_probes_with_a_clear_error(composite_notes, probe):
+    with pytest.raises(PreconditionError, match="composite primary key"):
+        probe(composite_notes)
 
 
 def test_write_privilege_present_passes(notes):

@@ -36,6 +36,25 @@ def quoted_table(db_table):
     return sql.Identifier(*table_parts(db_table)).as_string(None)
 
 
+def single_pk_column(meta):
+    """Return the model's single primary-key column.
+
+    A composite primary key leaves ``meta.pk.column`` as ``None``; rlsparity
+    compares rows by one column, so fail with a precondition error instead of
+    building an invalid SQL identifier.
+    """
+    column = meta.pk.column
+    if column is not None:
+        return column
+
+    from rlsparity.preconditions import PreconditionError
+
+    raise PreconditionError(
+        f"model table {meta.db_table!r} uses a composite primary key; "
+        "composite primary keys are not supported, so use a single-column primary key."
+    )
+
+
 def table_hint(db_table):
     """Return a table name for fix hints, quoting only when it needs quoting."""
     parts = table_parts(db_table)

@@ -3,7 +3,7 @@
 from django.db import ProgrammingError, transaction
 from psycopg import errors, sql
 
-from rlsparity.identifiers import table_parts
+from rlsparity.identifiers import single_pk_column, table_parts
 from rlsparity.roles import ENFORCED_ROLE, as_role
 
 
@@ -16,7 +16,7 @@ def row_visible(model, pk, principal, *, connection, context=None):
     """
     meta = model._meta
     query = sql.SQL("SELECT 1 FROM {} WHERE {} = %s").format(
-        sql.Identifier(*table_parts(meta.db_table)), sql.Identifier(meta.pk.column)
+        sql.Identifier(*table_parts(meta.db_table)), sql.Identifier(single_pk_column(meta))
     )
     with (
         as_role(connection, ENFORCED_ROLE, context=context, user=principal.user),
@@ -30,7 +30,7 @@ def visible_ids(model, principal, *, connection, context=None):
     """Return the primary-key values visible to ``principal`` under RLS."""
     meta = model._meta
     query = sql.SQL("SELECT {} FROM {}").format(
-        sql.Identifier(meta.pk.column), sql.Identifier(*table_parts(meta.db_table))
+        sql.Identifier(single_pk_column(meta)), sql.Identifier(*table_parts(meta.db_table))
     )
     with (
         as_role(connection, ENFORCED_ROLE, context=context, user=principal.user),
@@ -87,6 +87,7 @@ def write_allowed(model, operation, pk, values, principal, *, connection, contex
 def _write_statement(model, operation, pk, values):
     meta = model._meta
     table = sql.Identifier(*table_parts(meta.db_table))
+    pk_column = single_pk_column(meta)
     values = values or {}
     columns = list(values)
 
@@ -103,11 +104,11 @@ def _write_statement(model, operation, pk, values):
             sql.SQL("{} = %s").format(sql.Identifier(column)) for column in columns
         )
         query = sql.SQL("UPDATE {} SET {} WHERE {} = %s").format(
-            table, assignments, sql.Identifier(meta.pk.column)
+            table, assignments, sql.Identifier(pk_column)
         )
         return query, [values[column] for column in columns] + [pk]
 
-    query = sql.SQL("DELETE FROM {} WHERE {} = %s").format(table, sql.Identifier(meta.pk.column))
+    query = sql.SQL("DELETE FROM {} WHERE {} = %s").format(table, sql.Identifier(pk_column))
     return query, [pk]
 
 

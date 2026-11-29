@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Models with a composite primary key now fail with a clear precondition error
+  that names the table and says composite primary keys are not supported,
+  instead of raising a `TypeError` from the precondition checks or the policy
+  probes.
 - Preconditions now fail when `rlsparity_bypass` lacks `BYPASSRLS`, and check
   `SELECT` and write grants for both parity roles. A missing probe-role grant
   is reported with the exact `ALTER ROLE` or `GRANT` instead of a raw database
