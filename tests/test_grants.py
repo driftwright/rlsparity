@@ -11,7 +11,6 @@ from rlsparity import (
     Grant,
     ListCase,
     MissingGrants,
-    NegativeControlFailed,
     PreconditionError,
     Principal,
     WriteCase,
@@ -327,7 +326,7 @@ def test_reported_grants_make_the_preconditions_pass(grants):
         cursor.execute(f'GRANT USAGE ON SCHEMA "{SCHEMA}" TO "{ENFORCED_ROLE}", "{BYPASS_ROLE}"')
 
     case = anonymous_case(grants.note)
-    with pytest.raises(NegativeControlFailed), transaction.atomic(using=connection.alias):
+    with pytest.raises(PreconditionError), transaction.atomic(using=connection.alias):
         check_preconditions(connection, grants.note, pk=1)
 
     reported = missing_grants(connection, [case])

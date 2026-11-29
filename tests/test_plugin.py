@@ -16,6 +16,7 @@ from rlsparity import (
     ListCase,
     MissingGrants,
     NegativeControlFailed,
+    PreconditionError,
     Principal,
     RLSNotActive,
     RoleMissingWriteGrant,
@@ -951,7 +952,7 @@ def test_reported_grants_make_check_pass(setup):
 
     checker = setup.make(context=set_user_id)
     checked_case = case(Principal(setup.alice, label="alice"), "/allow/1/", 1)
-    with pytest.raises(NegativeControlFailed):
+    with pytest.raises(PreconditionError):
         checker.check(checked_case)
 
     grants = checker.missing_grants([checked_case])

@@ -85,20 +85,21 @@ def check_preconditions(connection, model, pk=None, context=None, user=None):
     _check_policies_use_session_settings(connection, table)
 
     with as_role(connection, ENFORCED_ROLE):
+        _check_can_select(connection, ENFORCED_ROLE, table)
         _check_row_security_active(connection, table, table_info)
 
     with as_role(connection, BYPASS_ROLE, context=context, user=user):
-        _check_bypass_can_select(connection, table)
+        _check_can_select(connection, BYPASS_ROLE, table)
         if pk is not None:
             _check_row_visible(connection, table, pk_column, pk)
 
 
 def check_write_privilege(connection, model, operation):
-    """Raise RoleMissingWriteGrant when the enforced role lacks the write grant.
+    """Raise RoleMissingWriteGrant when a parity role lacks the write grant.
 
-    ``operation`` is ``"insert"``, ``"update"`` or ``"delete"``. The check runs
-    as the enforced role, so a grant to the session user cannot hide a missing
-    grant to that role. An unknown operation raises ``ValueError``.
+    ``operation`` is ``"insert"``, ``"update"`` or ``"delete"``. Both parity
+    roles are checked in turn, so a grant to the session user cannot hide a
+    missing grant to either role. An unknown operation raises ``ValueError``.
     """
     try:
         privilege = _WRITE_PRIVILEGES[operation]
@@ -106,21 +107,22 @@ def check_write_privilege(connection, model, operation):
         raise ValueError(f"unsupported operation: {operation!r}") from None
 
     table = model._meta.db_table
-    with (
-        as_role(connection, ENFORCED_ROLE),
-        connection.cursor() as cursor,
-    ):
-        cursor.execute(
-            "SELECT has_table_privilege(to_regclass(%s), %s)",
-            [quoted_table(table), privilege],
-        )
-        has_grant = cursor.fetchone()[0]
+    for role in (ENFORCED_ROLE, BYPASS_ROLE):
+        with (
+            as_role(connection, role),
+            connection.cursor() as cursor,
+        ):
+            cursor.execute(
+                "SELECT has_table_privilege(to_regclass(%s), %s)",
+                [quoted_table(table), privilege],
+            )
+            has_grant = cursor.fetchone()[0]
 
-    if has_grant is not True:
-        raise RoleMissingWriteGrant(
-            f"role {ENFORCED_ROLE!r} lacks {privilege} on table {table!r}; "
-            f"run GRANT {privilege} ON {table_hint(table)} TO {ENFORCED_ROLE}."
-        )
+        if has_grant is not True:
+            raise RoleMissingWriteGrant(
+                f"role {role!r} lacks {privilege} on table {table!r}; "
+                f"run GRANT {privilege} ON {table_hint(table)} TO {role}."
+            )
 
 
 def _check_role_attributes(connection):
@@ -142,6 +144,13 @@ def _check_role_attributes(connection):
         raise RoleHasBypassRLS(
             f"role {ENFORCED_ROLE!r} has BYPASSRLS, so RLS is not enforced for it; run "
             f"ALTER ROLE {ENFORCED_ROLE} NOBYPASSRLS (or call ensure_roles)."
+        )
+
+    if not attributes[BYPASS_ROLE]:
+        raise PreconditionError(
+            f"role {BYPASS_ROLE!r} lacks BYPASSRLS, so the negative control would run "
+            f"with RLS enforced; run ALTER ROLE {BYPASS_ROLE} BYPASSRLS "
+            "(or call ensure_roles)."
         )
 
 
@@ -227,18 +236,21 @@ def _check_row_security_active(connection, table, info):
     )
 
 
-def _check_bypass_can_select(connection, table):
+def _check_can_select(connection, role, table):
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT has_table_privilege(to_regclass(%s), 'SELECT')", [quoted_table(table)]
         )
         has_grant = cursor.fetchone()[0]
 
-    if has_grant is not True:
-        raise NegativeControlFailed(
-            f"role {BYPASS_ROLE!r} lacks SELECT on table {table!r}; "
-            f"run GRANT SELECT ON {table_hint(table)} TO {BYPASS_ROLE}."
-        )
+    if has_grant is True:
+        return
+
+    error = NegativeControlFailed if role == BYPASS_ROLE else PreconditionError
+    raise error(
+        f"role {role!r} lacks SELECT on table {table!r}; "
+        f"run GRANT SELECT ON {table_hint(table)} TO {role}."
+    )
 
 
 def _check_row_visible(connection, table, pk_column, pk):

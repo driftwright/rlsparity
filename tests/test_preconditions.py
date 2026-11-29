@@ -31,7 +31,7 @@ def notes(roles):
     with connection.cursor() as cursor:
         cursor.execute("CREATE TABLE rlsparity_note (id integer PRIMARY KEY, body text)")
         cursor.execute("ALTER TABLE rlsparity_note ENABLE ROW LEVEL SECURITY")
-        cursor.execute("GRANT SELECT ON rlsparity_note TO rlsparity_bypass")
+        cursor.execute("GRANT SELECT ON rlsparity_note TO rlsparity_bypass, rlsparity_enforced")
         cursor.execute("INSERT INTO rlsparity_note (id, body) VALUES (1, 'hello')")
 
     return SimpleNamespace(
@@ -158,6 +158,19 @@ def test_list_preconditions_without_a_pk_pass(notes):
     assert check_preconditions(connection, notes) is None
 
 
+@pytest.mark.parametrize("pk", [None, 1])
+def test_bypass_role_without_bypassrls_raises(notes, pk):
+    with connection.cursor() as cursor:
+        cursor.execute(sql.SQL("ALTER ROLE {} NOBYPASSRLS").format(sql.Identifier(BYPASS_ROLE)))
+
+    with pytest.raises(PreconditionError, match="BYPASSRLS") as info:
+        check_preconditions(connection, notes, pk)
+
+    message = str(info.value)
+    assert f"ALTER ROLE {BYPASS_ROLE} BYPASSRLS" in message
+    assert "ensure_roles" in message
+
+
 def test_list_preconditions_still_require_the_bypass_select_grant(notes):
     with connection.cursor() as cursor:
         cursor.execute("REVOKE SELECT ON rlsparity_note FROM rlsparity_bypass")
@@ -174,13 +187,34 @@ def test_list_preconditions_still_check_rls(notes):
         check_preconditions(connection, notes)
 
 
+@pytest.mark.parametrize("pk", [None, 1])
+def test_enforced_missing_select_raises_with_grant(roles, pk):
+    table = "rlsparity_no_enforced_select"
+    model = SimpleNamespace(_meta=SimpleNamespace(db_table=table, pk=SimpleNamespace(column="id")))
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL(
+                "CREATE TABLE {table} (id integer PRIMARY KEY, owner_id integer);"
+                "ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;"
+                "CREATE POLICY allow_all ON {table} FOR SELECT USING (true);"
+                "GRANT SELECT ON {table} TO {bypass};"
+                "INSERT INTO {table} (id, owner_id) VALUES (1, 1)"
+            ).format(table=sql.Identifier(table), bypass=sql.Identifier(BYPASS_ROLE))
+        )
+
+    with pytest.raises(PreconditionError, match="GRANT SELECT") as info:
+        check_preconditions(connection, model, pk)
+
+    assert f"GRANT SELECT ON {table} TO {ENFORCED_ROLE}" in str(info.value)
+
+
 def test_real_django_model_passes(roles):
     user_model = get_user_model()
     user = user_model.objects.create(username="rlsparity-preconditions-user")
 
     with connection.cursor() as cursor:
         cursor.execute("ALTER TABLE auth_user ENABLE ROW LEVEL SECURITY")
-        cursor.execute("GRANT SELECT ON auth_user TO rlsparity_bypass")
+        cursor.execute("GRANT SELECT ON auth_user TO rlsparity_bypass, rlsparity_enforced")
 
     assert check_preconditions(connection, user_model, user.pk) is None
 
@@ -220,7 +254,7 @@ def test_policy_using_session_setting_returns_none(roles):
             f"CREATE POLICY {table}_policy ON {table} FOR SELECT "
             "USING (current_setting('app.user_id', true) = owner_id::text)"
         )
-        cursor.execute(f"GRANT SELECT ON {table} TO rlsparity_bypass")
+        cursor.execute(f"GRANT SELECT ON {table} TO rlsparity_bypass, rlsparity_enforced")
         cursor.execute(f"INSERT INTO {table} (id, owner_id) VALUES (1, 7)")
 
     user = SimpleNamespace(pk=7)
@@ -253,6 +287,7 @@ def test_policy_with_user_in_a_setting_name_does_not_raise(notes):
 
 def test_missing_role_raises_precondition_error(notes):
     with connection.cursor() as cursor:
+        cursor.execute("REVOKE ALL ON rlsparity_note FROM rlsparity_enforced")
         cursor.execute("REVOKE rlsparity_enforced FROM CURRENT_USER")
         cursor.execute("DROP ROLE rlsparity_enforced")
 
@@ -276,9 +311,21 @@ def test_exception_hierarchy_is_exported():
 
 def test_write_privilege_present_passes(notes):
     with connection.cursor() as cursor:
-        cursor.execute("GRANT UPDATE ON rlsparity_note TO rlsparity_enforced")
+        cursor.execute("GRANT UPDATE ON rlsparity_note TO rlsparity_enforced, rlsparity_bypass")
 
     assert check_write_privilege(connection, notes, "update") is None
+
+
+def test_missing_write_grant_names_the_bypass_role(notes):
+    with connection.cursor() as cursor:
+        cursor.execute("GRANT UPDATE ON rlsparity_note TO rlsparity_enforced")
+
+    with pytest.raises(RoleMissingWriteGrant) as info:
+        check_write_privilege(connection, notes, "update")
+
+    message = str(info.value)
+    assert BYPASS_ROLE in message
+    assert f"GRANT UPDATE ON rlsparity_note TO {BYPASS_ROLE}" in message
 
 
 def test_missing_write_grant_raises_with_grant_hint(notes):
