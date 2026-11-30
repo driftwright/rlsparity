@@ -97,6 +97,16 @@ def test_readme_quickstart_shows_the_real_notes_example_summary():
     assert "54321" in text
 
 
+def test_readmes_document_windows_powershell_setup():
+    for readme in (README, EXAMPLE_README):
+        text = readme.read_text(encoding="utf-8")
+
+        assert ".venv\\Scripts\\Activate.ps1" in text
+        for name in ("NAME", "USER", "PASSWORD", "HOST", "PORT"):
+            assert f"$env:RLSPARITY_DB_{name} =" in text, (readme, name)
+        assert "Docker Desktop" in text
+
+
 def test_example_existing_server_password_block_uses_the_local_port():
     text = EXAMPLE_README.read_text(encoding="utf-8")
     section = text.split("### Use an existing server", 1)[1].split("\n### ", 1)[0]

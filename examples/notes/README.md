@@ -44,6 +44,31 @@ export RLSPARITY_DB_HOST=127.0.0.1
 export RLSPARITY_DB_PORT=54321
 ```
 
+### Windows
+
+Use PowerShell on Windows. Create the environment as above and activate it with
+`.venv\Scripts\Activate.ps1`; `python -m venv .venv` and
+`pip install -e . pytest-django` are unchanged. Docker Desktop runs the same
+Compose command from the repository root. Set the Compose values with `$env:`
+assignments:
+
+```powershell
+.venv\Scripts\Activate.ps1
+
+docker compose -f examples/notes/compose.yaml up -d --wait
+
+$env:RLSPARITY_DB_NAME = "rlsparity_test"
+$env:RLSPARITY_DB_USER = "postgres"
+$env:RLSPARITY_DB_PASSWORD = "postgres"
+$env:RLSPARITY_DB_HOST = "127.0.0.1"
+$env:RLSPARITY_DB_PORT = "54321"
+```
+
+The peer-authentication path below (leave `RLSPARITY_DB_USER`,
+`RLSPARITY_DB_PASSWORD`, `RLSPARITY_DB_HOST` and `RLSPARITY_DB_PORT` unset) is
+Unix-only. On Windows, set all five variables for Compose or a
+password-authenticated local server.
+
 ### Use an existing server
 
 If your server uses peer authentication and has a database named
