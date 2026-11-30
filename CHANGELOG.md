@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   example, and shows a GAP and an OK.
 - The Quickstart and the notes example now include Compose instructions and
   the real end-of-run summary (4 gap, 8 ok).
+- Add GitHub issue templates for bug reports and usage questions.
 
 ## [0.2.1] - 2026-11-29
 
