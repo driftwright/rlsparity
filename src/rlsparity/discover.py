@@ -104,9 +104,7 @@ def _has_locale_prefix(resolver: URLResolver) -> bool:
     return False
 
 
-def _with_locale_remainders(
-    urls: list[str], languages: tuple[str, ...]
-) -> list[str]:
+def _with_locale_remainders(urls: list[str], languages: tuple[str, ...]) -> list[str]:
     remainders = []
     for url in urls:
         for code in languages:

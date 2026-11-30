@@ -289,14 +289,12 @@ def test_i18n_locale_prefixes_cover_unprefixed_candidates():
 
         assert [
             candidate.route
-            for candidate in unused_paths(
-                patterns, ["/en/notes/", "/de/notes/3/?page=2"]
-            )
+            for candidate in unused_paths(patterns, ["/en/notes/", "/de/notes/3/?page=2"])
         ] == ["/notes/other/"]
-        assert [
-            candidate.route
-            for candidate in unused_paths(patterns, ["/fr-ca/notes/"])
-        ] == ["/notes/<int:pk>/", "/notes/other/"]
+        assert [candidate.route for candidate in unused_paths(patterns, ["/fr-ca/notes/"])] == [
+            "/notes/<int:pk>/",
+            "/notes/other/",
+        ]
 
 
 def test_i18n_locale_prefix_keeps_format_suffix_rules():
@@ -310,13 +308,9 @@ def test_i18n_locale_prefix_keeps_format_suffix_rules():
             ),
         )
 
+        assert [candidate.route for candidate in unused_paths(patterns, ["/en/notes-leaky/"])] == []
         assert [
-            candidate.route
-            for candidate in unused_paths(patterns, ["/en/notes-leaky/"])
-        ] == []
-        assert [
-            candidate.route
-            for candidate in unused_paths(patterns, ["/en/notes-leaky.json/"])
+            candidate.route for candidate in unused_paths(patterns, ["/en/notes-leaky.json/"])
         ] == ["/notes-leaky/"]
 
 
@@ -328,22 +322,21 @@ def test_i18n_prefix_default_language_false_lists_and_matches_unprefixed():
             "/notes/",
             "/notes/<int:pk>/",
         ]
-        assert [
-            candidate.route for candidate in unused_paths(patterns, ["/notes/"])
-        ] == ["/notes/<int:pk>/"]
-        assert [
-            candidate.route for candidate in unused_paths(patterns, ["/de/notes/"])
-        ] == ["/notes/<int:pk>/"]
+        assert [candidate.route for candidate in unused_paths(patterns, ["/notes/"])] == [
+            "/notes/<int:pk>/"
+        ]
+        assert [candidate.route for candidate in unused_paths(patterns, ["/de/notes/"])] == [
+            "/notes/<int:pk>/"
+        ]
 
 
 def test_non_i18n_urlconf_does_not_strip_language_like_prefixes():
     with _i18n_settings():
         patterns = [path("notes/", _view, name="note-list")]
 
-        assert [
-            candidate.route
-            for candidate in unused_paths(patterns, ["/en/notes/"])
-        ] == ["/notes/"]
+        assert [candidate.route for candidate in unused_paths(patterns, ["/en/notes/"])] == [
+            "/notes/"
+        ]
 
 
 def test_mixed_urlconf_keeps_routes_outside_i18n_patterns_unprefixed():
@@ -360,10 +353,10 @@ def test_mixed_urlconf_keeps_routes_outside_i18n_patterns_unprefixed():
             "/notes/",
             "/notes/<int:pk>/",
         ]
-        assert [
-            candidate.route
-            for candidate in unused_paths(patterns, ["/en/notes/"])
-        ] == ["/admin-portal/", "/notes/<int:pk>/"]
+        assert [candidate.route for candidate in unused_paths(patterns, ["/en/notes/"])] == [
+            "/admin-portal/",
+            "/notes/<int:pk>/",
+        ]
 
 
 def test_unused_paths_matches_router_like_concrete_urls():
