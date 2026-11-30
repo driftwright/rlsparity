@@ -1192,10 +1192,14 @@ def test_error_message_matches_the_report_module():
 
 
 class FakeConfig:
-    def __init__(self, report=None, fail_on_stricter=False, ini=None):
+    def __init__(
+        self, report=None, fail_on_stricter=False, ini=None, unused=None, unused_ignore=None
+    ):
         self.report = report
         self.fail_on_stricter = fail_on_stricter
         self.ini = ini or {}
+        self.unused = unused
+        self.unused_ignore = unused_ignore
         self.option = SimpleNamespace(verbose=0)
 
     def getoption(self, name):
@@ -1203,6 +1207,10 @@ class FakeConfig:
             return self.report
         if name == "--rlsparity-fail-on-stricter":
             return self.fail_on_stricter
+        if name == "--rlsparity-unused" and self.unused is not None:
+            return self.unused
+        if name == "--rlsparity-unused-ignore" and self.unused_ignore is not None:
+            return self.unused_ignore
         raise KeyError(name)
 
     def getini(self, name):
@@ -1212,9 +1220,128 @@ class FakeConfig:
 
 
 class FakeSession:
-    def __init__(self, report=None, fail_on_stricter=False, ini=None):
-        self.config = FakeConfig(report, fail_on_stricter, ini)
+    def __init__(
+        self, report=None, fail_on_stricter=False, ini=None, unused=None, unused_ignore=None
+    ):
+        self.config = FakeConfig(report, fail_on_stricter, ini, unused, unused_ignore)
         self.exitstatus = 0
+
+
+def _unused_view(request):
+    raise AssertionError("unused candidates are only listed")
+
+
+def _unused_patterns():
+    return [
+        path("notes/<int:pk>/", _unused_view, name="notes:note-detail"),
+        path("notes/other/", _unused_view, name="notes:other-list"),
+    ]
+
+
+def _unused_item(route, name, kind):
+    return {
+        "route": route,
+        "name": name,
+        "kind": kind,
+        "view": f"{_unused_view.__module__}.{_unused_view.__qualname__}",
+    }
+
+
+def test_build_report_omits_unused_by_default_and_appends_it_when_given():
+    from rlsparity.discover import PathCandidate
+
+    candidate = PathCandidate("/notes/other/", "notes:other-list", "list", "notes.views.other")
+
+    assert list(build_report([])) == [
+        "version",
+        "summary",
+        "cases",
+        "mismatches",
+        "missing_grants",
+    ]
+    report = build_report([], unused=[candidate])
+    assert list(report) == ["version", "summary", "cases", "mismatches", "missing_grants", "unused"]
+    assert report["unused"] == [
+        {
+            "route": "/notes/other/",
+            "name": "notes:other-list",
+            "kind": "list",
+            "view": "notes.views.other",
+        }
+    ]
+    assert build_report([], unused=[])["unused"] == []
+
+
+def test_sessionfinish_omits_unused_without_the_option(tmp_path):
+    path_obj = tmp_path / "report.json"
+
+    pytest_sessionfinish(FakeSession(str(path_obj)), 0)
+
+    assert "unused" not in json.loads(path_obj.read_text(encoding="utf-8"))
+
+
+def test_sessionfinish_writes_unused_candidates_from_the_cli_option(tmp_path):
+    finding = compare(True, True, url="/notes/12/")
+    FINDINGS.append(finding)
+    RECORDS.append(finding)
+    path_obj = tmp_path / "report.json"
+
+    pytest_sessionfinish(FakeSession(str(path_obj), unused=_unused_patterns()), 0)
+
+    report = json.loads(path_obj.read_text(encoding="utf-8"))
+    assert list(report)[-2:] == ["missing_grants", "unused"]
+    assert report["unused"] == [_unused_item("/notes/other/", "notes:other-list", "list")]
+    assert report["summary"] == {"cases": 1, "gap": 0, "stricter": 0, "ok": 1, "errored": 0}
+    assert report["cases"][0]["verdict"] == "OK"
+
+
+def test_sessionfinish_writes_unused_candidates_from_the_ini_option(tmp_path):
+    path_obj = tmp_path / "report.json"
+    ini = {"rlsparity_report": str(path_obj), "rlsparity_unused": _unused_patterns()}
+
+    pytest_sessionfinish(FakeSession(ini=ini), 0)
+
+    report = json.loads(path_obj.read_text(encoding="utf-8"))
+    assert [candidate["route"] for candidate in report["unused"]] == [
+        "/notes/<int:pk>/",
+        "/notes/other/",
+    ]
+
+
+def test_sessionfinish_unused_keeps_default_admin_and_static_ignores(tmp_path):
+    patterns = [
+        path("admin/", _unused_view, name="admin:index"),
+        path("static/<path:path>", _unused_view, name="static"),
+        path("notes/", _unused_view, name="notes:note-list"),
+    ]
+    path_obj = tmp_path / "report.json"
+
+    pytest_sessionfinish(FakeSession(str(path_obj), unused=patterns), 0)
+
+    report = json.loads(path_obj.read_text(encoding="utf-8"))
+    assert [candidate["route"] for candidate in report["unused"]] == ["/notes/"]
+
+
+def test_sessionfinish_writes_an_empty_unused_list_when_nothing_is_unused(tmp_path):
+    finding = compare(True, True, url="/notes/12/")
+    FINDINGS.append(finding)
+    RECORDS.append(finding)
+    patterns = [path("notes/<int:pk>/", _unused_view, name="notes:note-detail")]
+    path_obj = tmp_path / "report.json"
+
+    pytest_sessionfinish(FakeSession(str(path_obj), unused=patterns), 0)
+
+    assert json.loads(path_obj.read_text(encoding="utf-8"))["unused"] == []
+
+
+def test_sessionfinish_omits_unused_when_the_urlconf_cannot_load(tmp_path):
+    path_obj = tmp_path / "report.json"
+
+    pytest_sessionfinish(FakeSession(str(path_obj), unused="rlsparity_missing_urlconf"), 0)
+
+    report = json.loads(path_obj.read_text(encoding="utf-8"))
+    assert "unused" not in report
+    assert report["version"] == 1
 
 
 REPORT_GAP_MESSAGE = (

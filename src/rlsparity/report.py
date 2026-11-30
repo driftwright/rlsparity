@@ -62,6 +62,13 @@ class MissingGrantDict(TypedDict):
     sql: str
 
 
+class UnusedDict(TypedDict):
+    route: str
+    name: str | None
+    kind: str
+    view: str
+
+
 class ReportDict(TypedDict):
     version: int
     summary: SummaryDict
@@ -297,30 +304,47 @@ def _grant_dict(grant: Grant) -> dict[str, Any]:
     return {**fields, "sql": grant.sql}
 
 
-def build_report(records: Iterable[Record], grants: Iterable[Grant] = ()) -> ReportDict:
-    """Build a JSON-serialisable report from one ordered run of findings and errors."""
+def _unused_dict(candidate: Any) -> UnusedDict:
+    return {
+        "route": candidate.route,
+        "name": candidate.name,
+        "kind": candidate.kind,
+        "view": candidate.view,
+    }
+
+
+def build_report(
+    records: Iterable[Record],
+    grants: Iterable[Grant] = (),
+    unused: Iterable[Any] | None = None,
+) -> ReportDict:
+    """Build a JSON-serialisable report from one ordered run of findings and errors.
+
+    ``unused`` is omitted entirely when it is ``None``; pass a list (even an
+    empty one) to include the opt-in unused-candidate key.
+    """
     cases = [_case(record) for record in records]
     verdicts = [case["verdict"] for case in cases]
-    return cast(
-        ReportDict,
-        {
-            "version": SCHEMA_VERSION,
-            "summary": {
-                "cases": len(cases),
-                "gap": verdicts.count(GAP),
-                "stricter": verdicts.count(STRICTER),
-                "ok": verdicts.count(OK),
-                "errored": verdicts.count("ERROR"),
-            },
-            "cases": cases,
-            "mismatches": [
-                {"index": index, "verdict": case["verdict"], "message": case["message"]}
-                for index, case in enumerate(cases)
-                if case["verdict"] in (GAP, STRICTER)
-            ],
-            "missing_grants": [_grant_dict(grant) for grant in order_grants(grants)],
+    report: dict[str, Any] = {
+        "version": SCHEMA_VERSION,
+        "summary": {
+            "cases": len(cases),
+            "gap": verdicts.count(GAP),
+            "stricter": verdicts.count(STRICTER),
+            "ok": verdicts.count(OK),
+            "errored": verdicts.count("ERROR"),
         },
-    )
+        "cases": cases,
+        "mismatches": [
+            {"index": index, "verdict": case["verdict"], "message": case["message"]}
+            for index, case in enumerate(cases)
+            if case["verdict"] in (GAP, STRICTER)
+        ],
+        "missing_grants": [_grant_dict(grant) for grant in order_grants(grants)],
+    }
+    if unused is not None:
+        report["unused"] = [_unused_dict(candidate) for candidate in unused]
+    return cast(ReportDict, report)
 
 
 def write_report(path: str | Path, report: ReportDict) -> None:

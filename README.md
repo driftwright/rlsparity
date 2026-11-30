@@ -689,6 +689,7 @@ Add ignore prefixes with `--rlsparity-unused-ignore=PREFIX` or the
 `rlsparity_unused_ignore` linelist; they stack with the defaults for `/admin/`,
 `/static/`, `admin:` and the admin/static view prefixes. The report does not
 register cases, request URLs or fail the run, and is silent unless opted in.
+When a JSON report is also written, it includes the same list under `unused`.
 
 ### Search and filter views
 
@@ -1194,6 +1195,7 @@ differ on a reused database; `--create-db` is how to see the same ids.
 | `cases` | top level | One object per checked case, in the order checked, including errors between findings. |
 | `mismatches` | top level | The GAP and STRICTER cases as `index` (position in `cases`), `verdict` and `message`. |
 | `missing_grants` | top level | `role`, `privilege`, `kind`, `name` and ready-to-run `sql`, or an empty list. |
+| `unused` | top level | The unused URL-conf candidates as `route`, `name`, `kind` and `view`, or an empty list. Absent when the unused check is off. |
 | `kind` | case | `detail`, `list` or `write`. |
 | `verdict` | case | `GAP`, `STRICTER`, `OK` or `ERROR`. |
 | `method`, `url`, `principal`, `model` | case | The checked request, principal and model. |
