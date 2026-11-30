@@ -682,11 +682,15 @@ pytest plugin unless the test imports it. Version 1 covers `path()` and nested
 shown as `<pk>` and match one path segment, so unused-candidate matching works
 with the concrete URLs tests already use. DefaultRouter-style format-suffix
 routes (`\.(?P<format>...)` on the last segment) are shown as `.<format>` and
-count as used when the unsuffixed base URL was checked. `kind` follows the same
+count as used when the unsuffixed base URL was checked. Under `i18n_patterns`,
+candidates are listed without a language prefix, and a used URL whose first
+segment is a language in `settings.LANGUAGES` covers that unprefixed candidate;
+format-suffix matching still applies on the remainder. `kind` follows the same
 path-shape rules as `path()`, while `-list` / `-detail` name suffixes still win.
 It does not infer models, methods or concrete object URLs, does not walk the
-Django admin specially, and does not expand locale prefixes or custom converter
-behaviour.
+Django admin specially, does not expand one candidate per language, and does
+not invent custom converter behaviour beyond the `re_path()` and format-suffix
+handling above.
 
 Opt in to an end-of-run list of candidates that no checked case used with
 `pytest --rlsparity-unused=myproject.urls`, or set

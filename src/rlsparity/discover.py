@@ -9,8 +9,14 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
+from django.conf import settings
 from django.urls import get_resolver
-from django.urls.resolvers import RegexPattern, URLPattern, URLResolver
+from django.urls.resolvers import (
+    LocalePrefixPattern,
+    RegexPattern,
+    URLPattern,
+    URLResolver,
+)
 
 _LIST_SUFFIXES = ("-list", "_list")
 _DETAIL_SUFFIXES = ("-detail", "_detail")
@@ -50,11 +56,7 @@ def discover_paths(urlconf: Any) -> tuple[PathCandidate, ...]:
     ``urlconf`` is a dotted path, a module or a list/tuple of urlpatterns.
     Patterns are returned in declaration order, walking includes recursively.
     """
-    if isinstance(urlconf, (list, tuple)):
-        resolver = URLResolver(RegexPattern(r"^/"), urlconf)
-    else:
-        resolver = get_resolver(urlconf)
-    return tuple(_walk(resolver, "", ()))
+    return tuple(_walk(_resolver(urlconf), "", ()))
 
 
 def unused_paths(
@@ -65,15 +67,54 @@ def unused_paths(
     Query strings are stripped, converters match one path segment, and
     ``ignore`` prefixes extend :data:`DEFAULT_UNUSED_IGNORES`.
     """
+    resolver = _resolver(urlconf)
     prefixes = DEFAULT_UNUSED_IGNORES + tuple(ignore)
     values = [value for value in used if isinstance(value, str)]
     stripped = [value.split("?", 1)[0] for value in values]
+    languages = _locale_prefixes(resolver)
+    if languages:
+        stripped = _with_locale_remainders(stripped, languages)
     names = set(values)
     return tuple(
         candidate
-        for candidate in discover_paths(urlconf)
+        for candidate in _walk(resolver, "", ())
         if not _ignored(candidate, prefixes) and not _used(candidate, stripped, names)
     )
+
+
+def _resolver(urlconf: Any) -> URLResolver:
+    if isinstance(urlconf, (list, tuple)):
+        return URLResolver(RegexPattern(r"^/"), urlconf)
+    return get_resolver(urlconf)
+
+
+def _locale_prefixes(resolver: URLResolver) -> tuple[str, ...]:
+    if not _has_locale_prefix(resolver):
+        return ()
+    codes = [code for code, _ in settings.LANGUAGES]
+    return tuple(sorted(codes, key=len, reverse=True))
+
+
+def _has_locale_prefix(resolver: URLResolver) -> bool:
+    for entry in resolver.url_patterns:
+        if isinstance(entry.pattern, LocalePrefixPattern):
+            return True
+        if isinstance(entry, URLResolver) and _has_locale_prefix(entry):
+            return True
+    return False
+
+
+def _with_locale_remainders(
+    urls: list[str], languages: tuple[str, ...]
+) -> list[str]:
+    remainders = []
+    for url in urls:
+        for code in languages:
+            prefix = f"/{code}/"
+            if url.startswith(prefix):
+                remainders.append(_normalise_route(url[len(prefix) :]))
+                break
+    return urls + remainders
 
 
 def _ignored(candidate: PathCandidate, prefixes: tuple[str, ...]) -> bool:
@@ -114,7 +155,11 @@ def _walk(
         if isinstance(entry, URLResolver):
             namespace = entry.namespace
             child_namespaces = namespaces + (namespace,) if namespace else namespaces
-            yield from _walk(entry, prefix + _normalise_piece(str(entry.pattern)), child_namespaces)
+            if isinstance(entry.pattern, LocalePrefixPattern):
+                child_prefix = prefix
+            else:
+                child_prefix = prefix + _normalise_piece(str(entry.pattern))
+            yield from _walk(entry, child_prefix, child_namespaces)
         elif isinstance(entry, URLPattern):
             route = _normalise_route(prefix + _normalise_piece(str(entry.pattern)))
             name = _join_name(namespaces, entry.name)

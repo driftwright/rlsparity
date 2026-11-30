@@ -6,6 +6,8 @@ import sys
 from types import SimpleNamespace
 
 import pytest
+from django.conf.urls.i18n import i18n_patterns
+from django.test import override_settings
 from django.urls import include, path, re_path
 from django.views import View
 
@@ -256,6 +258,112 @@ def test_allowed_format_group_displays_and_counts_as_the_base_url():
         "/api/notes-leaky.<format>/",
     ]
     assert unused_paths(patterns, ["/api/notes-leaky/"]) == ()
+
+
+def _i18n_settings():
+    return override_settings(
+        USE_I18N=True,
+        LANGUAGE_CODE="en",
+        LANGUAGES=[("en", "English"), ("de", "German"), ("fr-ca", "French (Canada)")],
+    )
+
+
+def test_i18n_patterns_candidates_are_unprefixed():
+    with _i18n_settings():
+        patterns = i18n_patterns(*_notes())
+        candidates = discover_paths(patterns)
+
+    assert [candidate.route for candidate in candidates] == [
+        "/notes/",
+        "/notes/<int:pk>/",
+    ]
+
+
+def test_i18n_locale_prefixes_cover_unprefixed_candidates():
+    with _i18n_settings():
+        patterns = i18n_patterns(
+            path("notes/", _view, name="note-list"),
+            path("notes/<int:pk>/", _view, name="note-detail"),
+            path("notes/other/", _view, name="note-other"),
+        )
+
+        assert [
+            candidate.route
+            for candidate in unused_paths(
+                patterns, ["/en/notes/", "/de/notes/3/?page=2"]
+            )
+        ] == ["/notes/other/"]
+        assert [
+            candidate.route
+            for candidate in unused_paths(patterns, ["/fr-ca/notes/"])
+        ] == ["/notes/<int:pk>/", "/notes/other/"]
+
+
+def test_i18n_locale_prefix_keeps_format_suffix_rules():
+    with _i18n_settings():
+        patterns = i18n_patterns(
+            re_path(r"^notes-leaky/$", _view, name="notes-leaky-list"),
+            re_path(
+                r"^notes-leaky\.(?P<format>[a-z0-9]+)/?$",
+                _view,
+                name="notes-leaky-list",
+            ),
+        )
+
+        assert [
+            candidate.route
+            for candidate in unused_paths(patterns, ["/en/notes-leaky/"])
+        ] == []
+        assert [
+            candidate.route
+            for candidate in unused_paths(patterns, ["/en/notes-leaky.json/"])
+        ] == ["/notes-leaky/"]
+
+
+def test_i18n_prefix_default_language_false_lists_and_matches_unprefixed():
+    with _i18n_settings():
+        patterns = i18n_patterns(*_notes(), prefix_default_language=False)
+
+        assert [candidate.route for candidate in discover_paths(patterns)] == [
+            "/notes/",
+            "/notes/<int:pk>/",
+        ]
+        assert [
+            candidate.route for candidate in unused_paths(patterns, ["/notes/"])
+        ] == ["/notes/<int:pk>/"]
+        assert [
+            candidate.route for candidate in unused_paths(patterns, ["/de/notes/"])
+        ] == ["/notes/<int:pk>/"]
+
+
+def test_non_i18n_urlconf_does_not_strip_language_like_prefixes():
+    with _i18n_settings():
+        patterns = [path("notes/", _view, name="note-list")]
+
+        assert [
+            candidate.route
+            for candidate in unused_paths(patterns, ["/en/notes/"])
+        ] == ["/notes/"]
+
+
+def test_mixed_urlconf_keeps_routes_outside_i18n_patterns_unprefixed():
+    with _i18n_settings():
+        patterns = [
+            path("admin/", _view, name="admin:index"),
+            path("admin-portal/", _view, name="portal:index"),
+            *i18n_patterns(*_notes()),
+        ]
+
+        assert [candidate.route for candidate in discover_paths(patterns)] == [
+            "/admin/",
+            "/admin-portal/",
+            "/notes/",
+            "/notes/<int:pk>/",
+        ]
+        assert [
+            candidate.route
+            for candidate in unused_paths(patterns, ["/en/notes/"])
+        ] == ["/admin-portal/", "/notes/<int:pk>/"]
 
 
 def test_unused_paths_matches_router_like_concrete_urls():
