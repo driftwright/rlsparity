@@ -19,13 +19,15 @@ _DETAIL_SUFFIXES = ("-detail", "_detail")
 class PathCandidate:
     """One URL pattern found in a URL conf.
 
-    ``route`` keeps converters such as ``<int:pk>``. ``kind`` is a rough hint,
-    not an inferred model, method or concrete object URL.
+    ``route`` keeps converters such as ``<int:pk>``. ``view`` is the dotted path
+    of the callback, with a class-based view reported as its class. ``kind`` is a
+    rough hint, not an inferred model, method or concrete object URL.
     """
 
     route: str
     name: str | None
     kind: str
+    view: str
 
 
 def discover_paths(urlconf: Any) -> tuple[PathCandidate, ...]:
@@ -52,7 +54,12 @@ def _walk(
         elif isinstance(entry, URLPattern):
             route = _normalise_route(prefix + str(entry.pattern))
             name = _join_name(namespaces, entry.name)
-            yield PathCandidate(route=route, name=name, kind=_classify(entry, route, name))
+            yield PathCandidate(
+                route=route,
+                name=name,
+                kind=_classify(entry, route, name),
+                view=entry.lookup_str,
+            )
 
 
 def _normalise_route(route: str) -> str:

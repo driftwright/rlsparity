@@ -3,6 +3,7 @@
 import inspect
 
 from django.urls import include, path
+from django.views import View
 
 import rlsparity
 import rlsparity.plugin
@@ -11,6 +12,14 @@ from rlsparity.discover import discover_paths
 
 def _view(request):
     raise AssertionError("discover_paths must not call a view")
+
+
+class _ClassView(View):
+    def dispatch(self, request, *args, **kwargs):
+        raise AssertionError("discover_paths must not call a view")
+
+    def get(self, request):
+        raise AssertionError("discover_paths must not call a view")
 
 
 def _notes():
@@ -31,6 +40,27 @@ def test_list_and_detail_routes_keep_converters():
         ("/notes/", "note-list", "list"),
         ("/notes/<int:pk>/", "note-detail", "detail"),
     ]
+
+
+def test_function_view_reports_its_dotted_path():
+    candidates = discover_paths([path("notes/", _view, name="note-list")])
+
+    assert candidates[0].view == f"{_view.__module__}.{_view.__qualname__}"
+
+
+def test_include_keeps_the_view_dotted_path():
+    plain = discover_paths([path("notes/", _view, name="note-list")])
+    included = discover_paths([path("api/", include([path("notes/", _view, name="note-list")]))])
+
+    assert included[0].route != plain[0].route
+    assert included[0].view == plain[0].view == f"{_view.__module__}.{_view.__qualname__}"
+
+
+def test_class_based_view_reports_the_class():
+    candidates = discover_paths([path("notes/<int:pk>/", _ClassView.as_view(), name="detail")])
+
+    assert candidates[0].view == f"{_ClassView.__module__}.{_ClassView.__qualname__}"
+    assert not candidates[0].view.endswith(".as_view")
 
 
 def test_nested_includes_join_every_prefix():
