@@ -622,9 +622,13 @@ but the view omits is STRICTER. The end-of-run summary reports it and the test
 does not fail:
 
 ```
-STRICTER  GET /notes/partial/  as alice
-          view returned 200 with RLS bypassed; policy allows omitted ids [2] to alice under RLS
+STRICTER  GET /api/notes-leaky/  as alice
+          view returned 200 with RLS bypassed; policy allows omitted ids [7] to alice under RLS
 ```
+
+This is the leaky `api.Note` list in [`examples/drf`](examples/drf/README.md),
+checked without `next_url`, so page 1 omits alice's third note. Ids can differ on
+a reused database; run with `--create-db` to see the same id.
 
 ### Search and filter views
 

@@ -1,6 +1,8 @@
 # rlsparity: design
 
-Status: draft. Nothing here is implemented yet.
+Status: the approach and known limits below still apply. The library, the public
+examples and the CI workflow described in the README now exist; discovery from the
+URL conf is still future work.
 
 ## Problem
 
@@ -130,7 +132,6 @@ GAP  GET /photos/12/  as bob
 ### Not in the MVP
 
 - Automatic enumeration of URLs and objects.
-- Django REST framework specifics (plain responses work already).
 - Policies that depend on `current_user` instead of session settings.
 - Any static analysis.
 
@@ -164,10 +165,11 @@ Each step is meant to stay under about 250 changed lines and five files.
    pure functions, table-driven tests.
 7. **Fixture and report.** `plugin.py`: the `rlsparity` fixture with `check` and
    `check_all`, failure messages, optional summary at the end of the run.
-8. **Demo app.** `tests/demo/`: a tiny generic notes/photos app with an RLS policy,
-   one deliberately leaky view and one correct view; an end-to-end test asserting
-   the GAP and the pass.
+8. **Public examples.** `examples/notes/` is a plain Django app with a leaky view
+   and a correct view; `examples/drf/` covers DRF list pagination, writes and the
+   STRICTER paginated-list case. `tests/demo/` is the internal end-to-end test
+   suite.
 9. **CI and docs.** GitHub Actions with a PostgreSQL service for Django 4.2, 5.x
    and Python 3.10 to 3.13; usage section in the README.
 
-After the MVP: discovery from the URL conf, DRF helpers.
+After the MVP: discovery from the URL conf.
