@@ -4,7 +4,7 @@ import json
 from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, TypedDict, cast
 
 from rlsparity.compare import GAP, OK, STRICTER, Finding, ListFinding, WriteFinding
 from rlsparity.grants import Grant, order_grants
@@ -73,21 +73,24 @@ class ReportDict(TypedDict):
 Record = Finding | ListFinding | WriteFinding | tuple[Any, BaseException]
 
 
-def _error_principal(principal):
+def _error_principal(principal: Any) -> Any:
     """Treat an ``AnonymousUser`` exactly like ``Principal(None)``, keeping the label."""
     if getattr(getattr(principal, "user", None), "is_anonymous", False) is True:
         return replace(principal, user=None)
     return principal
 
 
-def _method(case):
+def _method(case: Any) -> str:
     method = getattr(case, "method", "GET") or "GET"
     return method.upper() if isinstance(method, str) else "GET"
 
 
-def _model_label(case):
+def _model_label(case: Any) -> str:
     meta = getattr(case.model, "_meta", None)
-    return getattr(meta, "label", None) or getattr(case.model, "__name__", str(case.model))
+    return cast(
+        str,
+        getattr(meta, "label", None) or getattr(case.model, "__name__", str(case.model)),
+    )
 
 
 TABLE_HEADER = ("RESULT", "KIND", "METHOD", "URL", "PRINCIPAL", "VIEW", "POLICY")
@@ -185,13 +188,13 @@ def summary_table(records: Iterable[Record], *, include_ok: bool = False) -> lis
     ]
 
 
-def error_case_message(case, error):
+def error_case_message(case: Any, error: BaseException) -> str:
     """Format the two-line ERROR text shared by the terminal summary and the report."""
     label = principal_label(_error_principal(case.principal))
     return f"ERROR  {_method(case)} {case.url}  as {label}\n       {type(error).__name__}: {error}"
 
 
-def _case_kind(case):
+def _case_kind(case: Any) -> str:
     if hasattr(case, "operation"):
         return "write"
     if hasattr(case, "ids"):
@@ -199,15 +202,15 @@ def _case_kind(case):
     return "detail"
 
 
-def _json_scalar(value):
+def _json_scalar(value: Any) -> JSONScalar:
     return value if value is None or isinstance(value, (str, int, float, bool)) else str(value)
 
 
-def _json_scalars(values):
+def _json_scalars(values: Iterable[Any]) -> list[JSONScalar]:
     return [_json_scalar(value) for value in values]
 
 
-def _common_case(kind, finding):
+def _common_case(kind: str, finding: Finding | ListFinding | WriteFinding) -> dict[str, Any]:
     return {
         "kind": kind,
         "verdict": finding.verdict,
@@ -220,7 +223,7 @@ def _common_case(kind, finding):
     }
 
 
-def _detail_case(finding):
+def _detail_case(finding: Finding) -> dict[str, Any]:
     return {
         **_common_case("detail", finding),
         "pk": _json_scalar(finding.pk),
@@ -229,7 +232,7 @@ def _detail_case(finding):
     }
 
 
-def _list_case(finding):
+def _list_case(finding: ListFinding) -> dict[str, Any]:
     return {
         **_common_case("list", finding),
         "view_ids": _json_scalars(finding.view_ids),
@@ -239,7 +242,7 @@ def _list_case(finding):
     }
 
 
-def _write_case(finding):
+def _write_case(finding: WriteFinding) -> dict[str, Any]:
     return {
         **_common_case("write", finding),
         "operation": finding.operation,
@@ -249,7 +252,7 @@ def _write_case(finding):
     }
 
 
-def _error_case(case, error):
+def _error_case(case: Any, error: BaseException) -> dict[str, Any]:
     kind = _case_kind(case)
     common = {
         "kind": kind,
@@ -279,7 +282,7 @@ def _error_case(case, error):
     return {**common, **body, "error": {"type": type(error).__name__, "message": str(error)}}
 
 
-def _case(record):
+def _case(record: Record) -> dict[str, Any]:
     if isinstance(record, tuple):
         return _error_case(*record)
     if isinstance(record, ListFinding):
@@ -289,7 +292,7 @@ def _case(record):
     return _detail_case(record)
 
 
-def _grant_dict(grant):
+def _grant_dict(grant: Grant) -> dict[str, Any]:
     fields = {name: getattr(grant, name) for name in ("role", "privilege", "kind", "name")}
     return {**fields, "sql": grant.sql}
 
@@ -298,23 +301,26 @@ def build_report(records: Iterable[Record], grants: Iterable[Grant] = ()) -> Rep
     """Build a JSON-serialisable report from one ordered run of findings and errors."""
     cases = [_case(record) for record in records]
     verdicts = [case["verdict"] for case in cases]
-    return {
-        "version": SCHEMA_VERSION,
-        "summary": {
-            "cases": len(cases),
-            "gap": verdicts.count(GAP),
-            "stricter": verdicts.count(STRICTER),
-            "ok": verdicts.count(OK),
-            "errored": verdicts.count("ERROR"),
+    return cast(
+        ReportDict,
+        {
+            "version": SCHEMA_VERSION,
+            "summary": {
+                "cases": len(cases),
+                "gap": verdicts.count(GAP),
+                "stricter": verdicts.count(STRICTER),
+                "ok": verdicts.count(OK),
+                "errored": verdicts.count("ERROR"),
+            },
+            "cases": cases,
+            "mismatches": [
+                {"index": index, "verdict": case["verdict"], "message": case["message"]}
+                for index, case in enumerate(cases)
+                if case["verdict"] in (GAP, STRICTER)
+            ],
+            "missing_grants": [_grant_dict(grant) for grant in order_grants(grants)],
         },
-        "cases": cases,
-        "mismatches": [
-            {"index": index, "verdict": case["verdict"], "message": case["message"]}
-            for index, case in enumerate(cases)
-            if case["verdict"] in (GAP, STRICTER)
-        ],
-        "missing_grants": [_grant_dict(grant) for grant in order_grants(grants)],
-    }
+    )
 
 
 def write_report(path: str | Path, report: ReportDict) -> None:
