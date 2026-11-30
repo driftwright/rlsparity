@@ -180,3 +180,11 @@ jobs:
           cd examples/notes
           python -m pytest -v 2>&1 | tee pytest.log
           grep -F "12 cases checked: 4 gap, 0 stricter, 8 ok, 0 errored" pytest.log
+
+  example-reusable:
+    uses: ./.github/workflows/rlsparity.yml
+    with:
+      install: pip install -e . pytest-django
+      working-directory: examples/notes
+      postgres-db: rlsparity_test
+      pytest-args: -q

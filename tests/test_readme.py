@@ -6,6 +6,9 @@ import yaml
 
 README = Path(__file__).resolve().parent.parent / "README.md"
 EXAMPLE_README = Path(__file__).resolve().parent.parent / "examples" / "notes" / "README.md"
+REUSABLE_WORKFLOW = (
+    Path(__file__).resolve().parent.parent / ".github" / "workflows" / "rlsparity.yml"
+)
 
 
 def blocks(language):
@@ -40,6 +43,33 @@ def test_readme_workflow_uploads_the_report_the_pytest_step_writes():
     assert upload["if"] == "always()"
     assert upload["with"]["if-no-files-found"] == "warn"
     assert upload["with"]["path"] == report_path
+
+
+def test_reusable_workflow_runs_pytest_and_uploads_the_report():
+    # YAML 1.1 parses the workflow's `on:` key as boolean True.
+    workflow = yaml.safe_load(REUSABLE_WORKFLOW.read_text(encoding="utf-8"))
+    assert "workflow_call" in workflow[True]
+
+    job = workflow["jobs"]["parity"]
+    assert job["runs-on"] == "ubuntu-latest"
+    assert "postgres" in job["services"]
+
+    steps = job["steps"]
+    pytest_runs = [
+        step["run"] for step in steps if "run" in step and "--rlsparity-report=" in step["run"]
+    ]
+    assert len(pytest_runs) == 1
+
+    uploads = [
+        step for step in steps if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+    ]
+    assert len(uploads) == 1
+    upload = uploads[0]
+    assert upload["if"] == "always()"
+    assert upload["with"]["if-no-files-found"] == "warn"
+
+    report_path = upload["with"]["path"]
+    assert f'--rlsparity-report="$GITHUB_WORKSPACE/{report_path}"' in pytest_runs[0]
 
 
 def test_readme_report_example_is_a_version_one_report():
