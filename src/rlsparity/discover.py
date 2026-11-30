@@ -4,7 +4,8 @@ Import this from your tests. It only inspects a Django URL conf; it does not
 request URLs and does not register cases.
 """
 
-from collections.abc import Iterator
+import re
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -13,6 +14,16 @@ from django.urls.resolvers import RegexPattern, RoutePattern, URLPattern, URLRes
 
 _LIST_SUFFIXES = ("-list", "_list")
 _DETAIL_SUFFIXES = ("-detail", "_detail")
+_CONVERTER = re.compile(r"<[^>]+>")
+
+DEFAULT_UNUSED_IGNORES: tuple[str, ...] = (
+    "/admin/",
+    "/static/",
+    "admin:",
+    "django.contrib.admin.",
+    "django.contrib.staticfiles.",
+    "django.views.static.",
+)
 
 
 @dataclass(frozen=True)
@@ -41,6 +52,42 @@ def discover_paths(urlconf: Any) -> tuple[PathCandidate, ...]:
     else:
         resolver = get_resolver(urlconf)
     return tuple(_walk(resolver, "", ()))
+
+
+def unused_paths(
+    urlconf: Any, used: Iterable[str], *, ignore: Iterable[str] = ()
+) -> tuple[PathCandidate, ...]:
+    """Return candidates whose route or name was not used.
+
+    Query strings are stripped, converters match one path segment, and
+    ``ignore`` prefixes extend :data:`DEFAULT_UNUSED_IGNORES`.
+    """
+    prefixes = DEFAULT_UNUSED_IGNORES + tuple(ignore)
+    values = [value for value in used if isinstance(value, str)]
+    stripped = [value.split("?", 1)[0] for value in values]
+    names = set(values)
+    return tuple(
+        candidate
+        for candidate in discover_paths(urlconf)
+        if not _ignored(candidate, prefixes) and not _used(candidate, stripped, names)
+    )
+
+
+def _ignored(candidate: PathCandidate, prefixes: tuple[str, ...]) -> bool:
+    fields = (candidate.route, candidate.name or "", candidate.view)
+    return any(field.startswith(prefix) for prefix in prefixes for field in fields)
+
+
+def _used(candidate: PathCandidate, urls: list[str], names: set[str]) -> bool:
+    if candidate.name is not None and candidate.name in names:
+        return True
+    pattern = _route_matcher(candidate.route)
+    return any(url == candidate.route or pattern.fullmatch(url) for url in urls)
+
+
+def _route_matcher(route: str) -> re.Pattern[str]:
+    parts = _CONVERTER.split(route)
+    return re.compile("[^/]+".join(re.escape(part) for part in parts))
 
 
 def _walk(

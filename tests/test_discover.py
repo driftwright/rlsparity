@@ -1,13 +1,17 @@
 """Unit tests for the opt-in URL-conf candidate helper."""
 
 import inspect
+import subprocess
+import sys
+from types import SimpleNamespace
 
+import pytest
 from django.urls import include, path
 from django.views import View
 
 import rlsparity
 import rlsparity.plugin
-from rlsparity.discover import discover_paths
+from rlsparity.discover import discover_paths, unused_paths
 
 
 def _view(request):
@@ -31,6 +35,17 @@ def _notes():
 
 # Used by the dotted module path test. No test client or database is involved.
 urlpatterns = [path("ping/", _view, name="ping")]
+
+
+@pytest.fixture(autouse=True)
+def clear_plugin_state():
+    rlsparity.plugin.FINDINGS.clear()
+    rlsparity.plugin.ERRORS.clear()
+    rlsparity.plugin.USED_NAMES.clear()
+    yield
+    rlsparity.plugin.FINDINGS.clear()
+    rlsparity.plugin.ERRORS.clear()
+    rlsparity.plugin.USED_NAMES.clear()
 
 
 def test_list_and_detail_routes_keep_converters():
@@ -141,4 +156,94 @@ def test_views_are_not_called():
 
 def test_discover_is_not_imported_by_the_plugin_or_package():
     assert "discover" not in inspect.getsource(rlsparity)
-    assert "discover" not in inspect.getsource(rlsparity.plugin)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import rlsparity.plugin, sys; print('rlsparity.discover' in sys.modules)",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == "False"
+
+
+def _unused_patterns():
+    return [
+        path("notes/", _view, name="notes:note-list"),
+        path("notes/other/", _view, name="notes:other-list"),
+        path("notes/<int:pk>/", _view, name="notes:note-detail"),
+        path("notes/<int:pk>/edit/", _view, name="notes:edit"),
+    ]
+
+
+def test_unused_paths_matches_routes_names_and_query_strings():
+    used = ["/notes/", "/notes/12/?page=2"]
+    assert [c.route for c in unused_paths(_unused_patterns(), used)] == [
+        "/notes/other/",
+        "/notes/<int:pk>/edit/",
+    ]
+    names = unused_paths(_unused_patterns(), ["notes:other-list"])
+    assert [c.route for c in names] == ["/notes/", "/notes/<int:pk>/", "/notes/<int:pk>/edit/"]
+
+
+def test_unused_paths_applies_default_and_extra_ignores():
+    patterns = [
+        path("admin/", _view, name="admin:index"),
+        path("static/<path:path>", _view, name="static"),
+        path("internal/health/", _view, name="health"),
+        path("notes/", _view, name="note-list"),
+    ]
+    assert [c.route for c in unused_paths(patterns, [], ignore=("/internal/",))] == ["/notes/"]
+
+
+def _config(options=None, ini=None):
+    opts, cfg = options or {}, ini or {}
+    return SimpleNamespace(
+        option=SimpleNamespace(verbose=0), getoption=opts.__getitem__, getini=cfg.__getitem__
+    )
+
+
+def _summary(config):
+    lines = []
+    reporter = SimpleNamespace(
+        config=config,
+        write_sep=lambda sep, title: lines.append(title),
+        write_line=lines.append,
+    )
+    rlsparity.plugin.pytest_terminal_summary(reporter)
+    return lines
+
+
+def test_unused_report_is_silent_without_opt_in():
+    assert _summary(_config()) == []
+    rlsparity.plugin.FINDINGS.append(rlsparity.compare(True, True, url="/notes/"))
+    assert not any("Unused URL-conf" in line for line in _summary(_config()))
+
+
+def test_unused_report_lists_candidates_and_omits_used_ones():
+    lines = _summary(_config({"--rlsparity-unused": _unused_patterns()}))
+    assert "Unused URL-conf candidates (4):" in lines
+    assert "  list    /notes/other/           notes:other-list" in lines
+    rlsparity.plugin.FINDINGS.append(rlsparity.compare(True, True, url="/notes/12/"))
+    rlsparity.plugin.USED_NAMES.append("notes:other-list")
+    text = "\n".join(_summary(_config({"--rlsparity-unused": _unused_patterns()})))
+    assert "Unused URL-conf candidates (2):" in text
+    assert "/notes/<int:pk>/edit/" in text
+    assert "/notes/other/" not in text
+
+
+def test_unused_report_ini_cli_and_ignores():
+    lines = _summary(_config(ini={"rlsparity_unused": _unused_patterns()}))
+    assert "Unused URL-conf candidates (4):" in lines
+    cli = [path("cli-only/", _view, name="cli")]
+    ini = [path("ini-only/", _view, name="ini")]
+    text = "\n".join(_summary(_config({"--rlsparity-unused": cli}, {"rlsparity_unused": ini})))
+    assert "/cli-only/" in text and "/ini-only/" not in text
+    patterns = [path("one/", _view, name="one"), path("two/", _view, name="two")]
+    config = _config(
+        {"--rlsparity-unused": patterns, "--rlsparity-unused-ignore": ["/one/"]},
+        {"rlsparity_unused_ignore": ["/two/"]},
+    )
+    assert "Unused URL-conf candidates (0):" in _summary(config)

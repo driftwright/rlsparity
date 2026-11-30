@@ -49,6 +49,13 @@ FINDINGS: list[Finding | ListFinding | WriteFinding] = []
 ERRORS: list[tuple[Any, BaseException]] = []
 RECORDS: list[Record] = []
 MISSING_GRANTS: list[Grant] = []
+USED_NAMES: list[str] = []
+
+
+def _record_case_name(case: Any) -> None:
+    name = getattr(case, "name", None)
+    if name:
+        USED_NAMES.append(name)
 
 
 def _principal(principal: Any) -> Any:
@@ -177,6 +184,7 @@ class ParityChecker:
         checked table. Write cases also need the matching write grant on both
         roles. Preconditions only verify the checked table.
         """
+        _record_case_name(case)
         if hasattr(case, "operation"):
             return self._check_write(case)
         if hasattr(case, "ids"):
@@ -348,6 +356,20 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=False,
         help="fail the pytest run when any STRICTER case was recorded",
     )
+    parser.addoption(
+        "--rlsparity-unused",
+        action="store",
+        default=None,
+        metavar="URLCONF",
+        help="report URL-conf candidates that no checked case used, for this URL conf",
+    )
+    parser.addoption(
+        "--rlsparity-unused-ignore",
+        action="append",
+        default=None,
+        metavar="PREFIX",
+        help="also ignore unused candidates whose route, name or view starts with PREFIX",
+    )
     parser.addini(
         "rlsparity_all",
         "include OK cases in the end-of-run rlsparity summary table",
@@ -364,6 +386,17 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "rlsparity_report",
         "write a JSON report of the RLS parity run to this path",
         default="",
+    )
+    parser.addini(
+        "rlsparity_unused",
+        "report unused URL-conf candidates for this URL conf",
+        default="",
+    )
+    parser.addini(
+        "rlsparity_unused_ignore",
+        "extra prefixes of unused URL-conf candidates to ignore",
+        type="linelist",
+        default=[],
     )
 
 
@@ -397,11 +430,53 @@ def _report_path(config: Any) -> str:
     return path or ""
 
 
+def _unused_urlconf(config: Any) -> Any:
+    urlconf = _option(config, "--rlsparity-unused")
+    if urlconf is None:
+        urlconf = _ini(config, "rlsparity_unused", "")
+    return urlconf or ""
+
+
+def _prefixes(value: Any) -> tuple[str, ...]:
+    if not value:
+        return ()
+    return (value,) if isinstance(value, str) else tuple(value)
+
+
+def _unused_ignores(config: Any) -> tuple[str, ...]:
+    cli = _prefixes(_option(config, "--rlsparity-unused-ignore"))
+    ini = _prefixes(_ini(config, "rlsparity_unused_ignore", []))
+    return cli + ini
+
+
+def _write_unused(terminalreporter: Any, config: Any, urlconf: Any) -> None:
+    from rlsparity.discover import unused_paths
+
+    used = [finding.url for finding in FINDINGS]
+    used.extend(case.url for case, _ in ERRORS)
+    used.extend(USED_NAMES)
+    for case, _ in ERRORS:
+        used.append(getattr(case, "name", None))
+    try:
+        candidates = unused_paths(urlconf, used, ignore=_unused_ignores(config))
+    except Exception as error:  # noqa: BLE001 - a bad URL conf must not break pytest
+        terminalreporter.write_line(f"rlsparity: could not load URL conf {urlconf!r}: {error}")
+        return
+
+    width = max((len(candidate.route) for candidate in candidates), default=0)
+    terminalreporter.write_line(f"Unused URL-conf candidates ({len(candidates)}):")
+    for candidate in candidates:
+        terminalreporter.write_line(
+            f"  {candidate.kind:<7} {candidate.route:<{width}}   {candidate.name or '-'}"
+        )
+
+
 def pytest_sessionstart(session: pytest.Session) -> None:
     FINDINGS.clear()
     ERRORS.clear()
     RECORDS.clear()
     MISSING_GRANTS.clear()
+    USED_NAMES.clear()
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
@@ -423,7 +498,12 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
 
 
 def pytest_terminal_summary(terminalreporter: Any) -> None:
+    config = getattr(terminalreporter, "config", None)
+    unused_urlconf = _unused_urlconf(config)
     if not FINDINGS and not ERRORS:
+        if unused_urlconf:
+            terminalreporter.write_sep("=", "rlsparity")
+            _write_unused(terminalreporter, config, unused_urlconf)
         return
 
     gaps = sum(finding.verdict == GAP for finding in FINDINGS)
@@ -434,7 +514,6 @@ def pytest_terminal_summary(terminalreporter: Any) -> None:
     terminalreporter.write_line(
         f"{total} cases checked: {gaps} gap, {stricter} stricter, {ok} ok, {len(ERRORS)} errored"
     )
-    config = getattr(terminalreporter, "config", None)
     option = getattr(config, "option", None)
     verbose = getattr(option, "verbose", 0) or 0
     all_cases = bool(_option(config, "--rlsparity-all", False))
@@ -449,6 +528,8 @@ def pytest_terminal_summary(terminalreporter: Any) -> None:
     path = _report_path(config)
     if path:
         terminalreporter.write_line(f"JSON report written to {path}")
+    if unused_urlconf:
+        _write_unused(terminalreporter, config, unused_urlconf)
 
 
 @pytest.fixture
