@@ -470,10 +470,13 @@ def _write_unused(terminalreporter: Any, config: Any, urlconf: Any) -> None:
         return
 
     width = max((len(candidate.route) for candidate in candidates), default=0)
+    name_width = max((len(candidate.name or "-") for candidate in candidates), default=0)
     terminalreporter.write_line(f"Unused URL-conf candidates ({len(candidates)}):")
     for candidate in candidates:
+        name = candidate.name or "-"
         terminalreporter.write_line(
-            f"  {candidate.kind:<7} {candidate.route:<{width}}   {candidate.name or '-'}"
+            f"  {candidate.kind:<7} {candidate.route:<{width}}   "
+            f"{name:<{name_width}}   {candidate.view}"
         )
 
 

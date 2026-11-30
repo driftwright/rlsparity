@@ -280,15 +280,22 @@ def test_unused_report_is_silent_without_opt_in():
 
 
 def test_unused_report_lists_candidates_and_omits_used_ones():
+    view = f"{_view.__module__}.{_view.__qualname__}"
     lines = _summary(_config({"--rlsparity-unused": _unused_patterns()}))
     assert "Unused URL-conf candidates (4):" in lines
-    assert "  list    /notes/other/           notes:other-list" in lines
+    assert f"  list    /notes/other/           notes:other-list    {view}" in lines
     rlsparity.plugin.FINDINGS.append(rlsparity.compare(True, True, url="/notes/12/"))
     rlsparity.plugin.USED_NAMES.append("notes:other-list")
     text = "\n".join(_summary(_config({"--rlsparity-unused": _unused_patterns()})))
     assert "Unused URL-conf candidates (2):" in text
     assert "/notes/<int:pk>/edit/" in text
     assert "/notes/other/" not in text
+
+
+def test_unused_report_shows_view_for_nameless_candidates():
+    view = f"{_view.__module__}.{_view.__qualname__}"
+    lines = _summary(_config({"--rlsparity-unused": [path("health/", _view)]}))
+    assert f"  list    /health/   -   {view}" in lines
 
 
 def test_unused_report_ini_cli_and_ignores():
