@@ -1020,6 +1020,27 @@ the service's host, port, user and password from the environment, and a superuse
 connection role so `ensure_roles` can create the two parity roles. Set
 `DJANGO_SETTINGS_MODULE` for your project as usual.
 
+##### Reusable workflow
+
+Projects that only want to call this repository can use
+`.github/workflows/rlsparity.yml`. It starts Postgres, runs the shell command in
+`install`, runs pytest, and uploads the JSON report.
+
+```yaml
+jobs:
+  parity:
+    uses: driftwright/rlsparity/.github/workflows/rlsparity.yml@main
+    with:
+      install: pip install -r requirements.txt rlsparity pytest-django
+```
+
+Django settings should read `RLSPARITY_DB_NAME`, `RLSPARITY_DB_USER`,
+`RLSPARITY_DB_PASSWORD`, `RLSPARITY_DB_HOST` and `RLSPARITY_DB_PORT`, or map
+those to the project's own names. Pass `working-directory`, `pytest-args`,
+`report-path`, `postgres-image`, `postgres-db`, `postgres-user`,
+`postgres-password`, `python-version` or `django-settings-module` to adjust the
+defaults. Pin `@main` until a later release tag contains the workflow file.
+
 ### GAP and STRICTER
 
 - **GAP** — the view returns the row with RLS bypassed, but the policy hides it.

@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `--rlsparity-all` includes OK cases in the end-of-run summary table without
   enabling pytest's verbose test listing.
+- A reusable GitHub Actions workflow (`.github/workflows/rlsparity.yml`) runs the
+  checks against a Postgres service and uploads the JSON report.
 
 ## [0.3.0] - 2026-11-30
 
