@@ -6,6 +6,7 @@ import yaml
 
 README = Path(__file__).resolve().parent.parent / "README.md"
 EXAMPLE_README = Path(__file__).resolve().parent.parent / "examples" / "notes" / "README.md"
+DRF_EXAMPLE_README = Path(__file__).resolve().parent.parent / "examples" / "drf" / "README.md"
 REUSABLE_WORKFLOW = (
     Path(__file__).resolve().parent.parent / ".github" / "workflows" / "rlsparity.yml"
 )
@@ -105,6 +106,14 @@ def test_readmes_document_windows_powershell_setup():
         for name in ("NAME", "USER", "PASSWORD", "HOST", "PORT"):
             assert f"$env:RLSPARITY_DB_{name} =" in text, (readme, name)
         assert "Docker Desktop" in text
+
+
+def test_drf_example_readme_shows_the_real_summary_and_compose_port():
+    text = DRF_EXAMPLE_README.read_text(encoding="utf-8")
+
+    assert "9 cases checked: 4 gap, 0 stricter, 5 ok, 0 errored" in text
+    assert "examples/drf/compose.yaml" in text
+    assert "54321" in text
 
 
 def test_example_existing_server_password_block_uses_the_local_port():
