@@ -124,6 +124,16 @@ def test_readme_quickstart_shows_the_real_notes_example_summary():
     assert "54321" in text
 
 
+def test_design_and_agents_point_at_the_onboarding_path():
+    root = README.parent
+    for name in ("DESIGN.md", "AGENTS.md"):
+        text = (root / name).read_text(encoding="utf-8")
+        assert "(README.md#start-with-your-own-project)" in text, name
+
+    agents = (root / "AGENTS.md").read_text(encoding="utf-8")
+    assert "pytest --rlsparity-unused=myproject.urls" in agents
+
+
 def test_readme_starts_with_your_own_project_path():
     text = README.read_text(encoding="utf-8")
 

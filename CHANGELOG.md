@@ -56,6 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- `DESIGN.md` and `AGENTS.md` now point at the README "Start with your own
+  project" path and the `--rlsparity-unused` flag.
 - The README has a "Start with your own project" path from install and roles
   through one hand-written `Case` to `--rlsparity-unused`.
 - The notes example documents `--rlsparity-unused=notes.views` and its empty
