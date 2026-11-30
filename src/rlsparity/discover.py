@@ -64,8 +64,9 @@ def unused_paths(
 ) -> tuple[PathCandidate, ...]:
     """Return candidates whose route or name was not used.
 
-    Query strings are stripped, converters match one path segment, and
-    ``ignore`` prefixes extend :data:`DEFAULT_UNUSED_IGNORES`.
+    Query strings are stripped, ordinary converters match one path segment,
+    ``<path:...>`` converters match one or more, and ``ignore`` prefixes extend
+    :data:`DEFAULT_UNUSED_IGNORES`.
     """
     resolver = _resolver(urlconf)
     prefixes = DEFAULT_UNUSED_IGNORES + tuple(ignore)
@@ -142,8 +143,19 @@ def _format_suffix_base(route: str) -> str | None:
 
 
 def _route_matcher(route: str) -> re.Pattern[str]:
-    parts = _CONVERTER.split(route)
-    return re.compile("[^/]+".join(re.escape(part) for part in parts))
+    parts = []
+    cursor = 0
+    for match in _CONVERTER.finditer(route):
+        parts.append(re.escape(route[cursor : match.start()]))
+        parts.append(".+" if _is_path_converter(match.group()) else "[^/]+")
+        cursor = match.end()
+    parts.append(re.escape(route[cursor:]))
+    return re.compile("".join(parts))
+
+
+def _is_path_converter(token: str) -> bool:
+    converter, colon, _ = token[1:-1].partition(":")
+    return bool(colon) and converter == "path"
 
 
 def _walk(
