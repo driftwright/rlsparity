@@ -5,9 +5,7 @@ from pathlib import Path
 import yaml
 
 README = Path(__file__).resolve().parent.parent / "README.md"
-EXAMPLE_README = (
-    Path(__file__).resolve().parent.parent / "examples" / "notes" / "README.md"
-)
+EXAMPLE_README = Path(__file__).resolve().parent.parent / "examples" / "notes" / "README.md"
 
 
 def blocks(language):
@@ -59,17 +57,11 @@ def test_readme_quickstart_shows_the_real_notes_example_summary():
     assert "12 cases checked: 4 gap, 0 stricter, 8 ok, 0 errored" in text
 
     fences = re.findall(r"```[^\n]*\n(.*?)```", text, re.DOTALL)
-    gap_row = (
-        "GAP     detail  GET     /notes/1/leaky/    bob        "
-        "allowed (200)  hidden"
+    gap_row = "GAP     detail  GET     /notes/1/leaky/    bob        allowed (200)  hidden"
+    ok_row = "OK      detail  GET     /notes/3/correct/  bob        denied (404)   hidden"
+    assert any(gap_row in block and ok_row in block for block in fences), (
+        "the Quickstart must quote the real GAP and OK rows"
     )
-    ok_row = (
-        "OK      detail  GET     /notes/3/correct/  bob        "
-        "denied (404)   hidden"
-    )
-    assert any(
-        gap_row in block and ok_row in block for block in fences
-    ), "the Quickstart must quote the real GAP and OK rows"
 
     assert "examples/notes/compose.yaml" in text
     assert "54321" in text
