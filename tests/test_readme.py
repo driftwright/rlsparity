@@ -89,12 +89,12 @@ def test_readme_gap_samples_come_from_the_public_examples():
     drf_section = text.split("#### What you see", 1)[1].split("\n#### ", 1)[0]
     assert "api.Note" in drf_section
     assert "contenttypes.Note" not in drf_section
-    assert "leaked ids [3] from model api.Note to alice under RLS" in drf_section
+    assert "leaked ids [4] from model api.Note to alice under RLS" in drf_section
 
     assert "tests/demo" not in text
     assert "contenttypes.Note" not in text
     assert "leaked ids [9] from model notes.Note to bob under RLS" in text
-    assert "policy rejects the update of api.Note.15 for alice under RLS" in text
+    assert "policy rejects the update of api.Note.24 for alice under RLS" in text
     assert "policy rejects the insert for bob under RLS" in text
 
 
@@ -127,7 +127,7 @@ def test_readmes_document_windows_powershell_setup():
 def test_drf_example_readme_shows_the_real_summary_and_compose_port():
     text = DRF_EXAMPLE_README.read_text(encoding="utf-8")
 
-    assert "9 cases checked: 4 gap, 0 stricter, 5 ok, 0 errored" in text
+    assert "10 cases checked: 4 gap, 1 stricter, 5 ok, 0 errored" in text
     assert "examples/drf/compose.yaml" in text
     assert "54321" in text
 

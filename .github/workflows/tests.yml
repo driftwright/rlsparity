@@ -211,7 +211,7 @@ jobs:
           export RLSPARITY_DB_PORT=54321
           cd examples/drf
           python -m pytest -v 2>&1 | tee pytest.log
-          grep -F "9 cases checked: 4 gap, 0 stricter, 5 ok, 0 errored" pytest.log
+          grep -F "10 cases checked: 4 gap, 1 stricter, 5 ok, 0 errored" pytest.log
 
   example-drf-reusable:
     uses: ./.github/workflows/rlsparity.yml

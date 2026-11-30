@@ -707,8 +707,8 @@ test fails. In [`examples/drf`](examples/drf/README.md), alice updates bob's not
 through the leaky viewset, and the update policy hides that row from her:
 
 ```
-GAP  PATCH /api/notes-leaky/15/  as alice
-     view returned 200 with RLS bypassed; policy rejects the update of api.Note.15 for alice under RLS
+GAP  PATCH /api/notes-leaky/24/  as alice
+     view returned 200 with RLS bypassed; policy rejects the update of api.Note.24 for alice under RLS
 ```
 
 A create is a GAP in the same way when `WITH CHECK` rejects the new row. In the
@@ -719,7 +719,7 @@ GAP  POST /api/notes-leaky/  as bob
      view returned 201 with RLS bypassed; policy rejects the insert for bob under RLS
 ```
 
-The `.15` id comes from a fresh `--create-db` run of the DRF example suite; on a
+The `.24` id comes from a fresh `--create-db` run of the DRF example suite; on a
 reused database the id can differ.
 
 If the view refuses a write that the policy allows, the case is STRICTER. It is
@@ -832,17 +832,22 @@ RLSPARITY = {
 #### What you see
 
 This is a real run of the leaky paginated viewset in
-[`examples/drf`](examples/drf/README.md). Alice has two notes and bob has one;
-with `page_size` set to 2, alice's notes fill page 1 and bob's id leaks on
-page 2. Following `next` finds it.
+[`examples/drf`](examples/drf/README.md). Alice has three notes and bob has one;
+with `page_size` set to 2, page 1 holds alice's first two notes and page 2 starts
+with her third and includes bob's. Following `next` finds the leak:
 
 ```
 GAP  GET /api/notes-leaky/  as alice
-     view returned 200 with RLS bypassed; leaked ids [3] from model api.Note to alice under RLS
+     view returned 200 with RLS bypassed; leaked ids [4] from model api.Note to alice under RLS
 ```
 
 Without `next_url` the same check reads page 1 only. It reports STRICTER when
-the paginator hides rows the policy allows, so a leak on page 2 is missed.
+the paginator hides rows the policy allows, so the leak on page 2 is missed:
+
+```
+STRICTER  GET /api/notes-leaky/  as alice
+          view returned 200 with RLS bypassed; policy allows omitted ids [7] to alice under RLS
+```
 
 #### Hyperlinked serializers
 
@@ -910,9 +915,9 @@ differ on a reused database; `--create-db` is how to see the same ids.
 {
   "version": 1,
   "summary": {
-    "cases": 9,
+    "cases": 10,
     "gap": 4,
-    "stricter": 0,
+    "stricter": 1,
     "ok": 5,
     "errored": 0
   },
@@ -925,20 +930,45 @@ differ on a reused database; `--create-db` is how to see the same ids.
       "principal": "alice",
       "model": "api.Note",
       "view_status": 200,
-      "message": "GAP  GET /api/notes-leaky/  as alice\n     view returned 200 with RLS bypassed; leaked ids [3] from model api.Note to alice under RLS",
+      "message": "GAP  GET /api/notes-leaky/  as alice\n     view returned 200 with RLS bypassed; leaked ids [4] from model api.Note to alice under RLS",
       "view_ids": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "visible_ids": [
         1,
         2,
         3
       ],
-      "visible_ids": [
-        1,
-        2
-      ],
       "leaked": [
-        3
+        4
       ],
       "omitted": []
+    },
+    {
+      "kind": "list",
+      "verdict": "STRICTER",
+      "method": "GET",
+      "url": "/api/notes-leaky/",
+      "principal": "alice",
+      "model": "api.Note",
+      "view_status": 200,
+      "message": "STRICTER  GET /api/notes-leaky/  as alice\n          view returned 200 with RLS bypassed; policy allows omitted ids [7] to alice under RLS",
+      "view_ids": [
+        5,
+        6
+      ],
+      "visible_ids": [
+        5,
+        6,
+        7
+      ],
+      "leaked": [],
+      "omitted": [
+        7
+      ]
     },
     {
       "kind": "list",
@@ -950,12 +980,14 @@ differ on a reused database; `--create-db` is how to see the same ids.
       "view_status": 200,
       "message": "",
       "view_ids": [
-        4,
-        5
+        9,
+        10,
+        11
       ],
       "visible_ids": [
-        4,
-        5
+        9,
+        10,
+        11
       ],
       "leaked": [],
       "omitted": []
@@ -964,12 +996,12 @@ differ on a reused database; `--create-db` is how to see the same ids.
       "kind": "detail",
       "verdict": "GAP",
       "method": "GET",
-      "url": "/api/notes-leaky/9/",
+      "url": "/api/notes-leaky/16/",
       "principal": "alice",
       "model": "api.Note",
       "view_status": 200,
-      "message": "GAP  GET /api/notes-leaky/9/  as alice\n     view returned 200 with RLS bypassed; policy hides api.Note.9 from alice under RLS",
-      "pk": 9,
+      "message": "GAP  GET /api/notes-leaky/16/  as alice\n     view returned 200 with RLS bypassed; policy hides api.Note.16 from alice under RLS",
+      "pk": 16,
       "view_allowed": true,
       "row_visible": false
     },
@@ -977,12 +1009,12 @@ differ on a reused database; `--create-db` is how to see the same ids.
       "kind": "detail",
       "verdict": "OK",
       "method": "GET",
-      "url": "/api/notes-correct/12/",
+      "url": "/api/notes-correct/20/",
       "principal": "alice",
       "model": "api.Note",
       "view_status": 404,
       "message": "",
-      "pk": 12,
+      "pk": 20,
       "view_allowed": false,
       "row_visible": false
     },
@@ -990,12 +1022,12 @@ differ on a reused database; `--create-db` is how to see the same ids.
       "kind": "detail",
       "verdict": "OK",
       "method": "GET",
-      "url": "/api/notes-correct/10/",
+      "url": "/api/notes-correct/17/",
       "principal": "alice",
       "model": "api.Note",
       "view_status": 200,
       "message": "",
-      "pk": 10,
+      "pk": 17,
       "view_allowed": true,
       "row_visible": true
     },
@@ -1003,13 +1035,13 @@ differ on a reused database; `--create-db` is how to see the same ids.
       "kind": "write",
       "verdict": "GAP",
       "method": "PATCH",
-      "url": "/api/notes-leaky/15/",
+      "url": "/api/notes-leaky/24/",
       "principal": "alice",
       "model": "api.Note",
       "view_status": 200,
-      "message": "GAP  PATCH /api/notes-leaky/15/  as alice\n     view returned 200 with RLS bypassed; policy rejects the update of api.Note.15 for alice under RLS",
+      "message": "GAP  PATCH /api/notes-leaky/24/  as alice\n     view returned 200 with RLS bypassed; policy rejects the update of api.Note.24 for alice under RLS",
       "operation": "update",
-      "pk": 15,
+      "pk": 24,
       "view_allowed": true,
       "row_visible": false
     },
@@ -1017,13 +1049,13 @@ differ on a reused database; `--create-db` is how to see the same ids.
       "kind": "write",
       "verdict": "OK",
       "method": "PATCH",
-      "url": "/api/notes-correct/16/",
+      "url": "/api/notes-correct/25/",
       "principal": "alice",
       "model": "api.Note",
       "view_status": 200,
       "message": "",
       "operation": "update",
-      "pk": 16,
+      "pk": 25,
       "view_allowed": true,
       "row_visible": true
     },
@@ -1060,20 +1092,25 @@ differ on a reused database; `--create-db` is how to see the same ids.
     {
       "index": 0,
       "verdict": "GAP",
-      "message": "GAP  GET /api/notes-leaky/  as alice\n     view returned 200 with RLS bypassed; leaked ids [3] from model api.Note to alice under RLS"
+      "message": "GAP  GET /api/notes-leaky/  as alice\n     view returned 200 with RLS bypassed; leaked ids [4] from model api.Note to alice under RLS"
     },
     {
-      "index": 2,
+      "index": 1,
+      "verdict": "STRICTER",
+      "message": "STRICTER  GET /api/notes-leaky/  as alice\n          view returned 200 with RLS bypassed; policy allows omitted ids [7] to alice under RLS"
+    },
+    {
+      "index": 3,
       "verdict": "GAP",
-      "message": "GAP  GET /api/notes-leaky/9/  as alice\n     view returned 200 with RLS bypassed; policy hides api.Note.9 from alice under RLS"
+      "message": "GAP  GET /api/notes-leaky/16/  as alice\n     view returned 200 with RLS bypassed; policy hides api.Note.16 from alice under RLS"
     },
     {
-      "index": 5,
+      "index": 6,
       "verdict": "GAP",
-      "message": "GAP  PATCH /api/notes-leaky/15/  as alice\n     view returned 200 with RLS bypassed; policy rejects the update of api.Note.15 for alice under RLS"
+      "message": "GAP  PATCH /api/notes-leaky/24/  as alice\n     view returned 200 with RLS bypassed; policy rejects the update of api.Note.24 for alice under RLS"
     },
     {
-      "index": 7,
+      "index": 8,
       "verdict": "GAP",
       "message": "GAP  POST /api/notes-leaky/  as bob\n     view returned 201 with RLS bypassed; policy rejects the insert for bob under RLS"
     }
