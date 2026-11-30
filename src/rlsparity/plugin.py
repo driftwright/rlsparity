@@ -449,14 +449,22 @@ def _unused_ignores(config: Any) -> tuple[str, ...]:
     return cli + ini
 
 
-def _write_unused(terminalreporter: Any, config: Any, urlconf: Any) -> None:
-    from rlsparity.discover import unused_paths
-
+def _used_urls() -> list[str]:
     used = [finding.url for finding in FINDINGS]
     used.extend(case.url for case, _ in ERRORS)
     used.extend(USED_NAMES)
+    return used
+
+
+def _unused_candidates(config: Any, urlconf: Any) -> tuple[Any, ...]:
+    from rlsparity.discover import unused_paths
+
+    return unused_paths(urlconf, _used_urls(), ignore=_unused_ignores(config))
+
+
+def _write_unused(terminalreporter: Any, config: Any, urlconf: Any) -> None:
     try:
-        candidates = unused_paths(urlconf, used, ignore=_unused_ignores(config))
+        candidates = _unused_candidates(config, urlconf)
     except Exception as error:  # noqa: BLE001 - a bad URL conf must not break pytest
         terminalreporter.write_line(f"rlsparity: could not load URL conf {urlconf!r}: {error}")
         return
@@ -481,7 +489,14 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     config = getattr(session, "config", None)
     path = _report_path(config)
     if path:
-        write_report(path, build_report(RECORDS, MISSING_GRANTS))
+        unused = None
+        urlconf = _unused_urlconf(config)
+        if urlconf:
+            try:
+                unused = _unused_candidates(config, urlconf)
+            except Exception:  # noqa: BLE001 - a bad URL conf must not break the report
+                unused = None
+        write_report(path, build_report(RECORDS, MISSING_GRANTS, unused=unused))
 
     fail_on_stricter = _option(config, "--rlsparity-fail-on-stricter", False) or _ini(
         config, "rlsparity_fail_on_stricter", False

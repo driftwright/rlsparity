@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `PathCandidate.view` is the dotted path of the callback, with a class-based
   view reported as its class rather than `as_view`.
 - An opt-in end-of-run report lists unused URL-conf candidates, enabled by `--rlsparity-unused` / `rlsparity_unused`.
+- When a JSON report is also written, it includes the same unused URL-conf candidates under `unused`; the key is absent when the check is off.
 
 ### Changed
 
