@@ -169,7 +169,8 @@ Each step is meant to stay under about 250 changed lines and five files.
    and a correct view; `examples/drf/` covers DRF list pagination, writes and the
    STRICTER paginated-list case. `tests/demo/` is the internal end-to-end test
    suite.
-9. **CI and docs.** GitHub Actions with a PostgreSQL service for Django 4.2, 5.x
-   and Python 3.10 to 3.13; usage section in the README.
+9. **CI and docs.** GitHub Actions with a PostgreSQL service for Django 4.2, 5.2
+   and 6.1, and Python 3.10 to 3.13 (Django 6.1 needs Python 3.12 or later);
+   usage section in the README.
 
 After the MVP: discovery from the URL conf.

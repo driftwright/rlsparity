@@ -284,6 +284,7 @@ class ParityChecker:
                 finding = compare_ids(
                     _normalise_ids(case.model, outcome.ids), visible, url=case.url,
                     principal=who, method=method, view_status=outcome.status, model=model,
+                    follows_next=case.next_url is not None,
                 )  # fmt: skip
                 FINDINGS.append(finding)
                 RECORDS.append(finding)

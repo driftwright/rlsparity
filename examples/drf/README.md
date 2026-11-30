@@ -123,7 +123,7 @@ OK        write:update  PATCH   /api/notes-correct/25/  alice      allowed (200)
 GAP       write:insert  POST    /api/notes-leaky/       bob        allowed (201)  denied
 OK        write:insert  POST    /api/notes-correct/     bob        allowed (201)  allowed
 STRICTER  GET /api/notes-leaky/  as alice
-          view returned 200 with RLS bypassed; policy allows omitted ids [7] to alice under RLS
+          view returned 200 with RLS bypassed; policy allows omitted ids [7] to alice under RLS; those ids may be on a later page; pass next_url to check them
 9 passed in 0.79s
 ```
 

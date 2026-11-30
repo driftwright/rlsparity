@@ -155,6 +155,7 @@ class ListFinding:
     principal: str | None = None
     view_status: int | None = None
     model: str | None = None
+    follows_next: bool = False
 
     def __post_init__(self) -> None:
         self.view_ids = sorted(self.view_ids)
@@ -200,6 +201,8 @@ class ListFinding:
                 f"{self._view_outcome()} with RLS bypassed; policy allows omitted ids "
                 f"{self.omitted} to {who} under RLS"
             )
+            if not self.follows_next:
+                detail += "; those ids may be on a later page; pass next_url to check them"
 
         indent = " " * (len(self.verdict) + 2)
         return f"{self.verdict}  {self._case_line()}\n{indent}{detail}"
@@ -228,6 +231,7 @@ def compare_ids(
     method: str | None = None,
     view_status: int | None = None,
     model: str | None = None,
+    follows_next: bool = False,
 ) -> ListFinding:
     """Compare the ids a list view returns with the ids the policy allows."""
     view, visible = set(view_ids), set(visible_ids)
@@ -240,6 +244,7 @@ def compare_ids(
         principal=principal,
         view_status=view_status,
         model=model,
+        follows_next=follows_next,
     )
 
 
