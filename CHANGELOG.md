@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A runnable Django REST framework example under `examples/drf/` covers
   paginated list checks, writes and a leaky versus a correct viewset. It also
   shows a STRICTER paginated list check without `next_url`.
+- The opt-in `rlsparity.discover.discover_paths` helper lists URL-conf patterns,
+  names and likely kinds without registering cases or requesting URLs.
 
 ### Changed
 
@@ -33,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no `next_url` callback was passed.
 
 ### Documentation
+
+- The README documents `discover_paths` as a candidates-from-a-URL-conf helper,
+  and `DESIGN.md` notes that this opt-in sliver exists without auto-registration.
 
 - Updated the `examples/drf` STRICTER samples for the new list hint and fixed
   the CI matrix Django versions in `DESIGN.md`.

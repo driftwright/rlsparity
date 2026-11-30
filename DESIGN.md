@@ -1,8 +1,9 @@
 # rlsparity: design
 
 Status: the approach and known limits below still apply. The library, the public
-examples and the CI workflow described in the README now exist; discovery from the
-URL conf is still future work.
+examples and the CI workflow described in the README now exist. A first opt-in
+helper can list URL-conf candidates, but it does not register cases; broader
+discovery is still future work.
 
 ## Problem
 
@@ -173,4 +174,5 @@ Each step is meant to stay under about 250 changed lines and five files.
    and 6.1, and Python 3.10 to 3.13 (Django 6.1 needs Python 3.12 or later);
    usage section in the README.
 
-After the MVP: discovery from the URL conf.
+After the MVP: an opt-in `discover_paths` helper lists URL-conf candidates.
+Auto-registration and a broader URL inventory are still future work.
