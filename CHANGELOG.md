@@ -56,6 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- The README has a "Start with your own project" path from install and roles
+  through one hand-written `Case` to `--rlsparity-unused`.
 - The notes example documents `--rlsparity-unused=notes.views` and its empty
   unused-candidate report, and the Compose CI job checks both locked lines.
 - The README documents `discover_paths` as a candidates-from-a-URL-conf helper,

@@ -124,6 +124,22 @@ def test_readme_quickstart_shows_the_real_notes_example_summary():
     assert "54321" in text
 
 
+def test_readme_starts_with_your_own_project_path():
+    text = README.read_text(encoding="utf-8")
+
+    assert "## Start with your own project" in text
+
+    quickstart = text.split("## Quickstart in 5 minutes", 1)[1].split("\n## ", 1)[0]
+    assert "[Start with your own project](#start-with-your-own-project)" in quickstart
+
+    section = text.split("## Start with your own project", 1)[1].split("\n## ", 1)[0]
+    assert "pip install rlsparity" in section
+    assert "pip install pytest-django" in section
+    assert "--rlsparity-unused=myproject.urls" in section
+    assert "Unused URL-conf candidates (0):" in section
+    assert "12 cases checked: 4 gap, 0 stricter, 8 ok, 0 errored" in text
+
+
 def test_readmes_document_windows_powershell_setup():
     for readme in (README, EXAMPLE_README):
         text = readme.read_text(encoding="utf-8")
