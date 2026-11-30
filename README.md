@@ -693,7 +693,9 @@ Add ignore prefixes with `--rlsparity-unused-ignore=PREFIX` or the
 `rlsparity_unused_ignore` linelist; they stack with the defaults for `/admin/`,
 `/static/`, `admin:` and the admin/static view prefixes. The report does not
 register cases, request URLs or fail the run, and is silent unless opted in.
-When a JSON report is also written, it includes the same list under `unused`.
+A non-empty report shows each candidate's kind, route, name and dotted view
+path. When a JSON report is also written, it includes the same list under
+`unused`.
 
 ### Search and filter views
 

@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The opt-in unused-candidate terminal report now shows each candidate's
+  dotted view path after its kind, route and name.
 - `rlsparity.discover` now strips the anchors on joined `re_path()` / router
   patterns and rewrites named groups such as `(?P<pk>[^/.]+)` to `<pk>`, so
   concrete URLs match unused-candidate routes and `kind` follows the same
