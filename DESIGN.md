@@ -3,7 +3,9 @@
 Status: the approach and known limits below still apply. The library, the public
 examples and the CI workflow described in the README now exist. A first opt-in
 helper can list URL-conf candidates, but it does not register cases; broader
-discovery is still future work.
+discovery is still future work. The opt-in unused-candidate report names those
+candidates, and [Start with your own project](README.md#start-with-your-own-project)
+walks through it.
 
 ## Problem
 
@@ -174,5 +176,7 @@ Each step is meant to stay under about 250 changed lines and five files.
    and 6.1, and Python 3.10 to 3.13 (Django 6.1 needs Python 3.12 or later);
    usage section in the README.
 
-After the MVP: an opt-in `discover_paths` helper lists URL-conf candidates.
+After the MVP: an opt-in `discover_paths` helper lists URL-conf candidates, and
+the opt-in unused-candidate report names the candidates no declared case covered.
+See [Start with your own project](README.md#start-with-your-own-project).
 Auto-registration and a broader URL inventory are still future work.

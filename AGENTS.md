@@ -8,6 +8,8 @@
 
 For a runnable end-to-end example and a five-minute walkthrough, see
 [`examples/notes/`](examples/notes/) and the [Quickstart](README.md#quickstart-in-5-minutes).
+To apply the same check to your own app, follow
+[Start with your own project](README.md#start-with-your-own-project).
 
 ## Install and minimal setup
 
@@ -75,9 +77,10 @@ rlsparity is a pytest plugin. There is no separate command.
 pytest
 pytest -k parity
 pytest --rlsparity-report=rlsparity-report.json
+pytest --rlsparity-unused=myproject.urls
 ```
 
-The report is written once at the end of the session, also when tests fail. Nothing is written without the option.
+The report is written once at the end of the session, also when tests fail. Nothing is written without the option. The unused-candidate report is opt-in too: it is silent without the flag and does not fail the run.
 
 Exit codes are pytest's:
 
