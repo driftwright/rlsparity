@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The Quickstart and the notes example document Windows PowerShell setup,
   including activation and `$env:` connection variables for Compose.
+- The README JSON report sample now comes from a real run of `examples/drf`.
 
 ## [0.3.0] - 2026-11-30
 

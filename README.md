@@ -895,72 +895,181 @@ from `check_all`, deduplicated and in the same stable order as the helper.
 
 #### What you see
 
-This is the report from a demo run of `tests/demo`, using the correct detail view,
-the correct list view and the leaky update. The ids depend on the database. The demo
-model is labelled `contenttypes.Note` because it borrows that app label.
+This is a real report from a run of [`examples/drf`](examples/drf/README.md) on a
+fresh test database (`python -m pytest -v --create-db --rlsparity-report=...`
+from that directory). The model is `api.Note`. Ids depend on test order and can
+differ on a reused database; `--create-db` is how to see the same ids.
 
 ```json
 {
   "version": 1,
   "summary": {
-    "cases": 3,
-    "gap": 1,
+    "cases": 9,
+    "gap": 4,
     "stricter": 0,
-    "ok": 2,
+    "ok": 5,
     "errored": 0
   },
   "cases": [
     {
-      "kind": "detail",
-      "verdict": "OK",
+      "kind": "list",
+      "verdict": "GAP",
       "method": "GET",
-      "url": "/notes/1/correct/",
-      "principal": "bob",
-      "model": "contenttypes.Note",
-      "view_status": 404,
-      "message": "",
-      "pk": 1,
-      "view_allowed": false,
-      "row_visible": false
+      "url": "/api/notes-leaky/",
+      "principal": "alice",
+      "model": "api.Note",
+      "view_status": 200,
+      "message": "GAP  GET /api/notes-leaky/  as alice\n     view returned 200 with RLS bypassed; leaked ids [3] from model api.Note to alice under RLS",
+      "view_ids": [
+        1,
+        2,
+        3
+      ],
+      "visible_ids": [
+        1,
+        2
+      ],
+      "leaked": [
+        3
+      ],
+      "omitted": []
     },
     {
       "kind": "list",
       "verdict": "OK",
       "method": "GET",
-      "url": "/notes/own/",
-      "principal": "bob",
-      "model": "contenttypes.Note",
+      "url": "/api/notes-correct/",
+      "principal": "alice",
+      "model": "api.Note",
       "view_status": 200,
       "message": "",
       "view_ids": [
-        3
+        4,
+        5
       ],
       "visible_ids": [
-        3
+        4,
+        5
       ],
       "leaked": [],
       "omitted": []
     },
     {
+      "kind": "detail",
+      "verdict": "GAP",
+      "method": "GET",
+      "url": "/api/notes-leaky/9/",
+      "principal": "alice",
+      "model": "api.Note",
+      "view_status": 200,
+      "message": "GAP  GET /api/notes-leaky/9/  as alice\n     view returned 200 with RLS bypassed; policy hides api.Note.9 from alice under RLS",
+      "pk": 9,
+      "view_allowed": true,
+      "row_visible": false
+    },
+    {
+      "kind": "detail",
+      "verdict": "OK",
+      "method": "GET",
+      "url": "/api/notes-correct/12/",
+      "principal": "alice",
+      "model": "api.Note",
+      "view_status": 404,
+      "message": "",
+      "pk": 12,
+      "view_allowed": false,
+      "row_visible": false
+    },
+    {
+      "kind": "detail",
+      "verdict": "OK",
+      "method": "GET",
+      "url": "/api/notes-correct/10/",
+      "principal": "alice",
+      "model": "api.Note",
+      "view_status": 200,
+      "message": "",
+      "pk": 10,
+      "view_allowed": true,
+      "row_visible": true
+    },
+    {
       "kind": "write",
       "verdict": "GAP",
       "method": "PATCH",
-      "url": "/notes/1/leaky-update/",
-      "principal": "bob",
-      "model": "contenttypes.Note",
-      "view_status": 204,
-      "message": "GAP  PATCH /notes/1/leaky-update/  as bob\n     view returned 204 with RLS bypassed; policy rejects the update of contenttypes.Note.1 for bob under RLS",
+      "url": "/api/notes-leaky/15/",
+      "principal": "alice",
+      "model": "api.Note",
+      "view_status": 200,
+      "message": "GAP  PATCH /api/notes-leaky/15/  as alice\n     view returned 200 with RLS bypassed; policy rejects the update of api.Note.15 for alice under RLS",
       "operation": "update",
-      "pk": 1,
+      "pk": 15,
       "view_allowed": true,
       "row_visible": false
+    },
+    {
+      "kind": "write",
+      "verdict": "OK",
+      "method": "PATCH",
+      "url": "/api/notes-correct/16/",
+      "principal": "alice",
+      "model": "api.Note",
+      "view_status": 200,
+      "message": "",
+      "operation": "update",
+      "pk": 16,
+      "view_allowed": true,
+      "row_visible": true
+    },
+    {
+      "kind": "write",
+      "verdict": "GAP",
+      "method": "POST",
+      "url": "/api/notes-leaky/",
+      "principal": "bob",
+      "model": "api.Note",
+      "view_status": 201,
+      "message": "GAP  POST /api/notes-leaky/  as bob\n     view returned 201 with RLS bypassed; policy rejects the insert for bob under RLS",
+      "operation": "insert",
+      "pk": null,
+      "view_allowed": true,
+      "row_visible": false
+    },
+    {
+      "kind": "write",
+      "verdict": "OK",
+      "method": "POST",
+      "url": "/api/notes-correct/",
+      "principal": "bob",
+      "model": "api.Note",
+      "view_status": 201,
+      "message": "",
+      "operation": "insert",
+      "pk": null,
+      "view_allowed": true,
+      "row_visible": true
     }
   ],
   "mismatches": [
     {
+      "index": 0,
+      "verdict": "GAP",
+      "message": "GAP  GET /api/notes-leaky/  as alice\n     view returned 200 with RLS bypassed; leaked ids [3] from model api.Note to alice under RLS"
+    },
+    {
       "index": 2,
       "verdict": "GAP",
-      "message": "GAP  PATCH /notes/1/leaky-update/  as bob\n     view returned 204 with RLS bypassed; policy rejects the update of contenttypes.Note.1 for bob under RLS"
+      "message": "GAP  GET /api/notes-leaky/9/  as alice\n     view returned 200 with RLS bypassed; policy hides api.Note.9 from alice under RLS"
+    },
+    {
+      "index": 5,
+      "verdict": "GAP",
+      "message": "GAP  PATCH /api/notes-leaky/15/  as alice\n     view returned 200 with RLS bypassed; policy rejects the update of api.Note.15 for alice under RLS"
+    },
+    {
+      "index": 7,
+      "verdict": "GAP",
+      "message": "GAP  POST /api/notes-leaky/  as bob\n     view returned 201 with RLS bypassed; policy rejects the insert for bob under RLS"
     }
   ],
   "missing_grants": []
