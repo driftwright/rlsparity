@@ -98,9 +98,7 @@ def _walk(
         if isinstance(entry, URLResolver):
             namespace = entry.namespace
             child_namespaces = namespaces + (namespace,) if namespace else namespaces
-            yield from _walk(
-                entry, prefix + _normalise_piece(str(entry.pattern)), child_namespaces
-            )
+            yield from _walk(entry, prefix + _normalise_piece(str(entry.pattern)), child_namespaces)
         elif isinstance(entry, URLPattern):
             route = _normalise_route(prefix + _normalise_piece(str(entry.pattern)))
             name = _join_name(namespaces, entry.name)
@@ -115,10 +113,8 @@ def _walk(
 def _normalise_piece(pattern: str) -> str:
     """Rewrite DRF-style named groups and drop the anchors Django adds."""
     pattern = _NAMED_GROUP.sub(r"<\1>", pattern)
-    if pattern.startswith("^"):
-        pattern = pattern[1:]
-    if pattern.endswith("$"):
-        pattern = pattern[:-1]
+    pattern = pattern.removeprefix("^")
+    pattern = pattern.removesuffix("$")
     return pattern
 
 
