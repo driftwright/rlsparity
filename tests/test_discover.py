@@ -571,9 +571,7 @@ def _stub_patterns():
 def test_unused_stubs_use_list_and_detail_shapes_with_placeholders():
     view = f"{_view.__module__}.{_view.__qualname__}"
     lines = _summary(
-        _config(
-            {"--rlsparity-unused": _stub_patterns(), "--rlsparity-unused-stubs": True}
-        )
+        _config({"--rlsparity-unused": _stub_patterns(), "--rlsparity-unused-stubs": True})
     )
 
     assert "Unused URL-conf candidates (5):" in lines
