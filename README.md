@@ -35,42 +35,80 @@ policies or view code, so it works with whatever your policies and views actuall
 
 ## Quickstart in 5 minutes
 
-See the gap on a small multi-tenant notes app, then point the same check at
-your own project.
+Run the same check on a small two-tenant notes app, then point it at your own
+project.
 
-1. Install the plugin and pytest-django. You also need a running PostgreSQL
-   server and a superuser role for the test connection, because `ensure_roles`
-   creates the two parity roles.
+The example has two tenants: alice in acme and bob in bravo. Each user has a
+note they may see and a note they must not. Two views are deliberately leaky
+and serve the other tenant's note; two filter correctly and hide it. The
+fixture therefore includes rows that must be rejected as well as rows that
+must be accepted.
 
-```bash
-pip install rlsparity pytest-django
-```
-
-2. Clone this repository and run the example tests. The example reads the
-   `RLSPARITY_DB_*` environment variables, and the test connection must be a
-   superuser because `ensure_roles` creates the two parity roles. The exports
-   below match the Docker/CI defaults. If your server uses peer authentication
-   and already has a database named `rlsparity_test`, leave `USER`, `PASSWORD`,
-   `HOST` and `PORT` unset; set only `RLSPARITY_DB_NAME` if the name differs.
-   The [example README](examples/notes/README.md) also covers the editable
-   install.
+1. Clone the repository, create a virtual environment and install the plugin
+   with pytest-django:
 
 ```bash
 git clone https://github.com/driftwright/rlsparity.git
-cd rlsparity/examples/notes
+cd rlsparity
+python -m venv .venv
+source .venv/bin/activate
+pip install -e . pytest-django
+```
+
+2. Start PostgreSQL with Compose from the repository root:
+
+```bash
+docker compose -f examples/notes/compose.yaml up -d --wait
+```
+
+Then export the connection variables:
+
+```bash
 export RLSPARITY_DB_NAME=rlsparity_test
 export RLSPARITY_DB_USER=postgres
 export RLSPARITY_DB_PASSWORD=postgres
-export RLSPARITY_DB_HOST=localhost
-export RLSPARITY_DB_PORT=5432
-python -m pytest -q
+export RLSPARITY_DB_HOST=127.0.0.1
+export RLSPARITY_DB_PORT=54321
 ```
 
-3. What you should see: the leaky detail and leaky list checks report `GAP`
-   because the view serves another tenant's note with RLS bypassed. The
-   matching correct views report `OK`. The run ends with
-   `4 cases checked: 2 gap, 0 stricter, 2 ok, 0 errored` and `4 passed`,
-   because the example asserts the GAPs.
+An existing PostgreSQL server works too. For password authentication, set the
+same variables. For peer authentication, leave `USER`, `PASSWORD`, `HOST` and
+`PORT` unset and set only `RLSPARITY_DB_NAME` when the database is not
+`rlsparity_test`. The test connection must be a superuser, because
+`ensure_roles` creates the two parity roles. The
+[example README](examples/notes/README.md) covers those details.
+
+3. Run the example tests from `examples/notes`:
+
+```bash
+cd examples/notes
+python -m pytest -v
+```
+
+The run ends like this (note ids can differ on a reused test database):
+
+```
+12 cases checked: 4 gap, 0 stricter, 8 ok, 0 errored
+RESULT  KIND    METHOD  URL                PRINCIPAL  VIEW           POLICY
+GAP     detail  GET     /notes/1/leaky/    bob        allowed (200)  hidden
+OK      detail  GET     /notes/3/correct/  bob        denied (404)   hidden
+OK      detail  GET     /notes/5/leaky/    alice      allowed (200)  visible
+GAP     detail  GET     /notes/6/leaky/    alice      allowed (200)  hidden
+GAP     detail  GET     /notes/5/leaky/    bob        allowed (200)  hidden
+OK      detail  GET     /notes/6/leaky/    bob        allowed (200)  visible
+OK      detail  GET     /notes/7/correct/  alice      allowed (200)  visible
+OK      detail  GET     /notes/8/correct/  alice      denied (404)   hidden
+OK      detail  GET     /notes/7/correct/  bob        denied (404)   hidden
+OK      detail  GET     /notes/8/correct/  bob        allowed (200)  visible
+GAP     list    GET     /notes/leaky/      bob        2 ids          1 id
+OK      list    GET     /notes/correct/    bob        1 id           1 id
+6 passed in 0.50s
+```
+
+Four cases are GAP: the leaky views serve a forbidden row, and the leaky list
+returns the other tenant's id. Eight are OK, including the correct views that
+hide the other tenant's note. The six tests pass because the example asserts
+the GAPs.
 
 4. Now do this in your app. Follow [Install](#install) and
    [Settings and roles](#settings-and-roles) to point the plugin at your test

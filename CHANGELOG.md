@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add a runnable multi-tenant notes example under `examples/notes/` and a
   "Quickstart in 5 minutes" section that installs the plugin, runs the
   example, and shows a GAP and an OK.
+- The Quickstart and the notes example now include Compose instructions and
+  the real end-of-run summary (4 gap, 8 ok).
 
 ## [0.2.1] - 2026-11-29
 
