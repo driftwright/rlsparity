@@ -682,6 +682,14 @@ may be `"other"` unless the name suffix is `-list` or `-detail`. It does not
 infer models, methods or concrete object URLs, does not walk the Django admin
 specially, and does not expand locale prefixes or custom converter behaviour.
 
+Opt in to an end-of-run list of candidates that no checked case used with
+`pytest --rlsparity-unused=myproject.urls`, or set
+`rlsparity_unused = myproject.urls` in `pytest.ini` / `[tool.pytest.ini_options]`.
+Add ignore prefixes with `--rlsparity-unused-ignore=PREFIX` or the
+`rlsparity_unused_ignore` linelist; they stack with the defaults for `/admin/`,
+`/static/`, `admin:` and the admin/static view prefixes. The report does not
+register cases, request URLs or fail the run, and is silent unless opted in.
+
 ### Search and filter views
 
 A search or list view that filters more strictly than the policy (a text query,
@@ -1338,7 +1346,8 @@ the same effect. STRICTER is reported and does not fail the run unless you pass
   expression itself, not at functions the policy calls.
 - Only explicitly declared cases are checked. It proves nothing about cases you
   do not declare. `discover_paths` can list URL patterns from a conf but does not
-  register or run them.
+  register or run them. The opt-in unused-candidate report is a listing, not a
+  complete inventory.
 - PostgreSQL, Django >= 4.2 and pytest are required. CI tests Python 3.10–3.13
   with Django 4.2, 5.2 and 6.1; Django 6.1 needs Python 3.12 or later.
 
