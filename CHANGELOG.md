@@ -43,6 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   path-shape rules as `path()`.
 - `rlsparity.discover` now shows DefaultRouter-style format-suffix routes as
   `.<format>` and counts them as used when the unsuffixed base URL was checked.
+- `rlsparity.discover` now lists `i18n_patterns` candidates without a language
+  prefix, and unused-candidate matching accepts a used URL whose leading
+  segment is a language in `settings.LANGUAGES`.
 - STRICTER list messages now hint that omitted ids may be on a later page when
   no `next_url` callback was passed.
 - The DRF example documents `--rlsparity-unused=drfsite.urls` and its empty
