@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `--rlsparity-all` includes OK cases in the end-of-run summary table without
   enabling pytest's verbose test listing.
+- The `rlsparity_all` ini option turns on OK rows from `pytest.ini` or
+  `[tool.pytest.ini_options]`, like `--rlsparity-all`.
+- `--rlsparity-fail-on-stricter` fails the run when any STRICTER case was
+  recorded.
 - A reusable GitHub Actions workflow (`.github/workflows/rlsparity.yml`) runs the
   checks against a Postgres service and uploads the JSON report.
 - PyPI classifiers list the tested Python versions (3.10–3.13) and Django

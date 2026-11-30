@@ -1091,7 +1091,10 @@ ERROR     write:update  PATCH   /notes/3/  bob        -              -
 ```
 
 Run pytest with `-v`, or pass `--rlsparity-all`, to list OK cases in the table too.
-`--rlsparity-all` does this without enabling pytest's verbose test listing.
+`--rlsparity-all` does this without enabling pytest's verbose test listing. Set
+`rlsparity_all = true` in `pytest.ini`, or under `[tool.pytest.ini_options]`, for
+the same effect. STRICTER is reported and does not fail the run unless you pass
+`--rlsparity-fail-on-stricter`.
 
 ### Current limits
 
