@@ -1073,8 +1073,9 @@ def test_package_exports():
 
 
 class Reporter:
-    def __init__(self):
+    def __init__(self, config=None):
         self.lines = []
+        self.config = config
 
     def write_sep(self, sep, title):
         self.lines.append(title)
@@ -1124,6 +1125,20 @@ def test_summary_counts_list_findings():
     assert any("omitted ids [2]" in line for line in reporter.lines[2:])
 
 
+def test_summary_includes_ok_rows_from_the_ini_option():
+    FINDINGS.append(compare(True, True, url="/ok/"))
+    RECORDS.append(FINDINGS[-1])
+    config = SimpleNamespace(
+        option=SimpleNamespace(verbose=0),
+        getoption=lambda name: False,
+        getini=lambda name: name == "rlsparity_all",
+    )
+    reporter = Reporter(config)
+    pytest_terminal_summary(reporter)
+
+    assert any(line.startswith("OK") for line in reporter.lines[2:])
+
+
 def test_summary_counts_errors_alongside_findings():
     FINDINGS.append(compare(True, True, url="/ok/"))
     ERRORS.extend(
@@ -1163,17 +1178,22 @@ def test_error_message_matches_the_report_module():
 
 
 class FakeConfig:
-    def __init__(self, report):
+    def __init__(self, report, fail_on_stricter=False):
         self.report = report
+        self.fail_on_stricter = fail_on_stricter
 
     def getoption(self, name):
-        assert name == "--rlsparity-report"
-        return self.report
+        if name == "--rlsparity-report":
+            return self.report
+        if name == "--rlsparity-fail-on-stricter":
+            return self.fail_on_stricter
+        raise KeyError(name)
 
 
 class FakeSession:
-    def __init__(self, report=None):
-        self.config = FakeConfig(report)
+    def __init__(self, report=None, fail_on_stricter=False):
+        self.config = FakeConfig(report, fail_on_stricter)
+        self.exitstatus = 0
 
 
 REPORT_GAP_MESSAGE = (
@@ -1236,6 +1256,43 @@ def test_sessionfinish_writes_a_zero_case_report(tmp_path):
         "mismatches": [],
         "missing_grants": [],
     }
+
+
+def _record_ok_and_stricter():
+    FINDINGS.extend(
+        [
+            compare(True, True, url="/ok/"),
+            compare(False, True, url="/stricter/", method="GET", principal="bob"),
+        ]
+    )
+
+
+def test_sessionfinish_keeps_ok_and_stricter_successful_without_the_flag():
+    _record_ok_and_stricter()
+    session = FakeSession()
+
+    pytest_sessionfinish(session, 0)
+
+    assert session.exitstatus == 0
+
+
+def test_sessionfinish_fails_an_ok_and_stricter_run_with_the_flag():
+    _record_ok_and_stricter()
+    session = FakeSession(fail_on_stricter=True)
+
+    pytest_sessionfinish(session, 0)
+
+    assert session.exitstatus == pytest.ExitCode.TESTS_FAILED
+
+
+def test_sessionfinish_does_not_override_a_failed_run():
+    _record_ok_and_stricter()
+    session = FakeSession(fail_on_stricter=True)
+    session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+    pytest_sessionfinish(session, pytest.ExitCode.TESTS_FAILED)
+
+    assert session.exitstatus == pytest.ExitCode.TESTS_FAILED
 
 
 def test_sessionstart_clears_the_report_state():

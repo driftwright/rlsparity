@@ -341,6 +341,29 @@ def pytest_addoption(parser: pytest.Parser) -> None:
             "running pytest with -v also includes them"
         ),
     )
+    parser.addoption(
+        "--rlsparity-fail-on-stricter",
+        action="store_true",
+        default=False,
+        help="fail the pytest run when any STRICTER case was recorded",
+    )
+    parser.addini(
+        "rlsparity_all",
+        "include OK cases in the end-of-run rlsparity summary table",
+        type="bool",
+        default=False,
+    )
+
+
+def _option(config: Any, name: str, default: Any = None) -> Any:
+    """Read an option from a config object, tolerating minimal test doubles."""
+    getoption = getattr(config, "getoption", None)
+    if getoption is None:
+        return default
+    try:
+        return getoption(name)
+    except (KeyError, ValueError):
+        return default
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
@@ -351,10 +374,19 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
-    path = session.config.getoption("--rlsparity-report")
-    if not path:
-        return
-    write_report(path, build_report(RECORDS, MISSING_GRANTS))
+    config = getattr(session, "config", None)
+    path = _option(config, "--rlsparity-report")
+    if path:
+        write_report(path, build_report(RECORDS, MISSING_GRANTS))
+
+    fail_on_stricter = _option(config, "--rlsparity-fail-on-stricter", False)
+    current = getattr(session, "exitstatus", exitstatus)
+    if (
+        fail_on_stricter
+        and current == 0
+        and any(finding.verdict == STRICTER for finding in FINDINGS)
+    ):
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
 def pytest_terminal_summary(terminalreporter: Any) -> None:
@@ -372,14 +404,15 @@ def pytest_terminal_summary(terminalreporter: Any) -> None:
     config = getattr(terminalreporter, "config", None)
     option = getattr(config, "option", None)
     verbose = getattr(option, "verbose", 0) or 0
-    getoption = getattr(config, "getoption", None)
-    all_cases = False
-    if getoption is not None:
+    all_cases = bool(_option(config, "--rlsparity-all", False))
+    ini_all = False
+    getini = getattr(config, "getini", None)
+    if getini is not None:
         try:
-            all_cases = bool(getoption("--rlsparity-all"))
+            ini_all = bool(getini("rlsparity_all"))
         except (KeyError, ValueError):
-            all_cases = False
-    for line in summary_table(RECORDS, include_ok=verbose >= 1 or all_cases):
+            ini_all = False
+    for line in summary_table(RECORDS, include_ok=verbose >= 1 or all_cases or ini_all):
         terminalreporter.write_line(line)
     for finding in FINDINGS:
         if finding.verdict == STRICTER:
