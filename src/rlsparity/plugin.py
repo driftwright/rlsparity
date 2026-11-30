@@ -455,8 +455,6 @@ def _write_unused(terminalreporter: Any, config: Any, urlconf: Any) -> None:
     used = [finding.url for finding in FINDINGS]
     used.extend(case.url for case, _ in ERRORS)
     used.extend(USED_NAMES)
-    for case, _ in ERRORS:
-        used.append(getattr(case, "name", None))
     try:
         candidates = unused_paths(urlconf, used, ignore=_unused_ignores(config))
     except Exception as error:  # noqa: BLE001 - a bad URL conf must not break pytest
