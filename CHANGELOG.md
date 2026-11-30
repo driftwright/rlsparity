@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in `rlsparity.discover.cases_from_paths` builds `Case` / `ListCase` from URL-conf candidates
+  when the caller supplies principals and a model / pk / ids mapping; it skips
+  unmapped or incomplete candidates and does not register tests or request URLs.
+
 ### Documentation
 
 - The README documents pinning the reusable workflow to `@v0.3.1` as well as `@main`.

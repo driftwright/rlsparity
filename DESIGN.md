@@ -2,9 +2,11 @@
 
 Status: the approach and known limits below still apply. The library, the public
 examples and the CI workflow described in the README now exist. A first opt-in
-helper can list URL-conf candidates, but it does not register cases; broader
-discovery is still future work. The opt-in unused-candidate report names those
-candidates, and [Start with your own project](README.md#start-with-your-own-project)
+helper can list URL-conf candidates, and an opt-in builder can turn them into
+cases when the caller supplies principals and a model/pk/ids mapping; neither
+registers tests, and automatic collection is still future work. The opt-in
+unused-candidate report names those candidates, and
+[Start with your own project](README.md#start-with-your-own-project)
 walks through it.
 
 ## Problem
@@ -179,4 +181,32 @@ Each step is meant to stay under about 250 changed lines and five files.
 After the MVP: an opt-in `discover_paths` helper lists URL-conf candidates, and
 the opt-in unused-candidate report names the candidates no declared case covered.
 See [Start with your own project](README.md#start-with-your-own-project).
-Auto-registration and a broader URL inventory are still future work.
+Automatic registration and a broader URL inventory are still future work; see
+[First cut of case construction from discovered paths](#first-cut-of-case-construction-from-discovered-paths)
+for the builder that turns candidates into cases.
+
+## First cut of case construction from discovered paths
+
+Automatic pytest collection of every route is still out of scope: a case without
+a declared principal or model would either be skipped silently or, worse, hit a
+URL with no session context. The first cut is only a builder.
+
+`cases_from_paths` takes a URL conf (or a sequence of `PathCandidate`s) plus the
+principals, models and row identities the caller already knows. It returns
+`Case` and `ListCase` objects, which the caller still passes to `check` /
+`check_all`. It does not register tests, request URLs, invent a principal or a
+model, or emit `WriteCase`.
+
+- A model is resolved by candidate name, then route, then view; unmapped
+  candidates are skipped. Detail candidates need `pks` and list candidates need
+  `ids`; incomplete candidates are skipped, never probed.
+- `kind == "other"` (writes and nested or ambiguous routes) and format-suffix
+  routes (`.<format>`) are skipped; the unsuffixed base is enough. A detail
+  route becomes a `/notes/{pk}/` template and is formatted with each pk; a route
+  with other unresolved placeholders is skipped.
+- Admin and static prefixes from `DEFAULT_UNUSED_IGNORES` are skipped, plus any
+  `ignore` prefixes the caller adds. Existing checks, verdicts and the
+  unused-candidate report are unchanged when the helper is not used.
+
+Still future work: implicit collection, `WriteCase` construction, guessing
+models or principals, and failing the run on unmapped routes.
