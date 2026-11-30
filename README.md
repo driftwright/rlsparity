@@ -677,10 +677,14 @@ case = Case(
 
 It does not register cases, does not request any URL, and is not run by the
 pytest plugin unless the test imports it. Version 1 covers `path()` and nested
-`include()` (including namespaces). `re_path()` patterns are listed, but `kind`
-may be `"other"` unless the name suffix is `-list` or `-detail`. It does not
-infer models, methods or concrete object URLs, does not walk the Django admin
-specially, and does not expand locale prefixes or custom converter behaviour.
+`include()` (including namespaces). Anchors are stripped from joined
+`re_path()` / router patterns, and named groups such as `(?P<pk>[^/.]+)` are
+shown as `<pk>` and match one path segment, so unused-candidate matching works
+with the concrete URLs tests already use. `kind` follows the same path-shape
+rules as `path()`, while `-list` / `-detail` name suffixes still win. It does
+not infer models, methods or concrete object URLs, does not walk the Django
+admin specially, and does not expand locale prefixes or custom converter
+behaviour.
 
 Opt in to an end-of-run list of candidates that no checked case used with
 `pytest --rlsparity-unused=myproject.urls`, or set
