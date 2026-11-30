@@ -158,6 +158,106 @@ def test_router_like_re_paths_strip_anchors_and_show_named_groups():
     ]
 
 
+def _default_router_like():
+    """The patterns a DRF DefaultRouter registers, format suffixes included."""
+    return [
+        re_path(r"^$", _view, name="api-root"),
+        re_path(r"^\.(?P<format>[a-z0-9]+)/?$", _view, name="api-root"),
+        re_path(r"^notes-leaky/$", _view, name="notes-leaky-list"),
+        re_path(
+            r"^notes-leaky\.(?P<format>[a-z0-9]+)/?$",
+            _view,
+            name="notes-leaky-list",
+        ),
+        re_path(r"^notes-leaky/(?P<pk>[^/.]+)/$", _view, name="notes-leaky-detail"),
+        re_path(
+            r"^notes-leaky/(?P<pk>[^/.]+)\.(?P<format>[a-z0-9]+)/?$",
+            _view,
+            name="notes-leaky-detail",
+        ),
+        re_path(r"^notes-correct/$", _view, name="notes-correct-list"),
+        re_path(
+            r"^notes-correct\.(?P<format>[a-z0-9]+)/?$",
+            _view,
+            name="notes-correct-list",
+        ),
+        re_path(r"^notes-correct/(?P<pk>[^/.]+)/$", _view, name="notes-correct-detail"),
+        re_path(
+            r"^notes-correct/(?P<pk>[^/.]+)\.(?P<format>[a-z0-9]+)/?$",
+            _view,
+            name="notes-correct-detail",
+        ),
+    ]
+
+
+def test_default_router_format_suffix_routes_are_shown_tidily():
+    candidates = discover_paths([path("api/", include(_default_router_like()))])
+
+    routes = [candidate.route for candidate in candidates]
+    assert "/api/notes-leaky.<format>/" in routes
+    assert "/api/notes-leaky/<pk>.<format>/" in routes
+    assert not any("\\." in route or "/?" in route for route in routes)
+    kinds = {(c.route, c.kind) for c in candidates}
+    assert ("/api/notes-leaky.<format>/", "list") in kinds
+    assert ("/api/notes-leaky/<pk>.<format>/", "detail") in kinds
+
+
+def test_unused_paths_covers_format_suffixes_from_the_base_url():
+    patterns = [path("api/", include(_default_router_like()))]
+    used = ["/api/notes-leaky/", "/api/notes-leaky/16/", "/api/notes-leaky/16/?page=2"]
+
+    assert [candidate.route for candidate in unused_paths(patterns, used)] == [
+        "/api/",
+        "/api/.<format>/",
+        "/api/notes-correct/",
+        "/api/notes-correct.<format>/",
+        "/api/notes-correct/<pk>/",
+        "/api/notes-correct/<pk>.<format>/",
+    ]
+
+
+def test_concrete_format_url_covers_only_the_format_list_candidate():
+    patterns = [path("api/", include(_default_router_like()))]
+
+    unused = [candidate.route for candidate in unused_paths(patterns, ["/api/notes-leaky.json/"])]
+    assert "/api/notes-leaky.<format>/" not in unused
+    assert "/api/notes-leaky/" in unused
+    assert "/api/notes-leaky/<pk>/" in unused
+
+
+def test_name_covers_both_list_candidates():
+    patterns = [path("api/", include(_default_router_like()))]
+
+    unused = [candidate.route for candidate in unused_paths(patterns, ["notes-leaky-list"])]
+    assert "/api/notes-leaky/" not in unused
+    assert "/api/notes-leaky.<format>/" not in unused
+
+
+def test_allowed_format_group_displays_and_counts_as_the_base_url():
+    patterns = [
+        path(
+            "api/",
+            include(
+                [
+                    re_path(r"^notes-leaky/$", _view, name="notes-leaky-list"),
+                    re_path(
+                        r"^notes-leaky\.(?P<format>json|api)/?$",
+                        _view,
+                        name="notes-leaky-list",
+                    ),
+                ]
+            ),
+        )
+    ]
+
+    candidates = discover_paths(patterns)
+    assert [candidate.route for candidate in candidates] == [
+        "/api/notes-leaky/",
+        "/api/notes-leaky.<format>/",
+    ]
+    assert unused_paths(patterns, ["/api/notes-leaky/"]) == ()
+
+
 def test_unused_paths_matches_router_like_concrete_urls():
     patterns = [path("api/", include(_router_like()))]
     used = ["/api/notes-leaky/", "/api/notes-leaky/16/", "/api/notes-leaky/16/?page=2"]

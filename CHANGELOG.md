@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   patterns and rewrites named groups such as `(?P<pk>[^/.]+)` to `<pk>`, so
   concrete URLs match unused-candidate routes and `kind` follows the same
   path-shape rules as `path()`.
+- `rlsparity.discover` now shows DefaultRouter-style format-suffix routes as
+  `.<format>` and counts them as used when the unsuffixed base URL was checked.
 - STRICTER list messages now hint that omitted ids may be on a later page when
   no `next_url` callback was passed.
 - The DRF example documents `--rlsparity-unused=drfsite.urls` and its empty
