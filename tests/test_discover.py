@@ -547,6 +547,83 @@ def test_unused_report_shows_view_for_nameless_candidates():
     assert f"  list    /health/   -   {view}" in lines
 
 
+def test_unused_report_without_stubs_opt_in_has_no_stub_block():
+    lines = _summary(_config({"--rlsparity-unused": _unused_patterns()}))
+    assert "Unused URL-conf candidates (4):" in lines
+    assert "Unused case stubs:" not in lines
+    assert not any("Case(" in line for line in lines)
+
+
+def test_stubs_without_unused_report_are_silent():
+    assert _summary(_config({"--rlsparity-unused-stubs": True})) == []
+
+
+def _stub_patterns():
+    return [
+        path("notes/", _view, name="notes:note-list"),
+        path("notes/other/", _view, name="notes:other-list"),
+        path("notes/<int:pk>/", _view, name="notes:note-detail"),
+        path("notes/<int:pk>/edit/", _view, name="notes:edit"),
+        path("health/", _view),
+    ]
+
+
+def test_unused_stubs_use_list_and_detail_shapes_with_placeholders():
+    view = f"{_view.__module__}.{_view.__qualname__}"
+    lines = _summary(
+        _config(
+            {"--rlsparity-unused": _stub_patterns(), "--rlsparity-unused-stubs": True}
+        )
+    )
+
+    assert "Unused URL-conf candidates (5):" in lines
+    assert "Unused case stubs:" in lines
+    assert f"# list  notes:other-list  {view}" in lines
+    assert f"# detail  notes:note-detail  {view}" in lines
+    assert any(line.startswith(f"# other  notes:edit  {view}") for line in lines)
+    assert f"# list  -  {view}" in lines
+    assert '    url="/notes/other/",' in lines
+    assert '    url="/notes/{pk}/",' in lines
+    assert not any('url="/notes/<' in line for line in lines)
+    assert "    principal=Principal(...)," in lines
+    assert "    model=..." in lines
+    assert "ListCase(" in lines
+    assert "Case(" in lines
+    assert "    ids=..." in lines
+    assert "    pk=..." in lines
+    assert any("write or a nested route" in line for line in lines)
+
+
+def test_unused_stubs_with_no_candidates_have_no_stub_block():
+    lines = _summary(
+        _config(
+            {
+                "--rlsparity-unused": [path("notes/", _view, name="note-list")],
+                "--rlsparity-unused-ignore": ["/notes/"],
+                "--rlsparity-unused-stubs": True,
+            }
+        )
+    )
+    assert "Unused URL-conf candidates (0):" in lines
+    assert "Unused case stubs:" not in lines
+    assert not any("Case(" in line for line in lines)
+
+
+def test_unused_stubs_ini_option_works_like_the_cli_flag():
+    view = f"{_view.__module__}.{_view.__qualname__}"
+    lines = _summary(
+        _config(
+            ini={
+                "rlsparity_unused": _unused_patterns(),
+                "rlsparity_unused_stubs": True,
+            }
+        )
+    )
+    assert "Unused URL-conf candidates (4):" in lines
+    assert "Unused case stubs:" in lines
+    assert f"# detail  notes:note-detail  {view}" in lines
+
+
 def test_unused_report_ini_cli_and_ignores():
     lines = _summary(_config(ini={"rlsparity_unused": _unused_patterns()}))
     assert "Unused URL-conf candidates (4):" in lines
