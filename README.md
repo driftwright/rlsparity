@@ -1102,7 +1102,8 @@ Run pytest with `-v`, or pass `--rlsparity-all`, to list OK cases in the table t
   expression itself, not at functions the policy calls.
 - Only explicitly declared cases are checked. It proves nothing about cases you
   do not declare.
-- PostgreSQL, Django >= 4.2 and pytest are required.
+- PostgreSQL, Django >= 4.2 and pytest are required. CI tests Python 3.10–3.13
+  with Django 4.2, 5.2 and 6.1; Django 6.1 needs Python 3.12 or later.
 
 ## Design
 

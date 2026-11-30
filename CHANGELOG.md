@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   enabling pytest's verbose test listing.
 - A reusable GitHub Actions workflow (`.github/workflows/rlsparity.yml`) runs the
   checks against a Postgres service and uploads the JSON report.
+- PyPI classifiers list the tested Python versions (3.10–3.13) and Django
+  versions (4.2, 5.2 and 6.1).
 
 ### Documentation
 
