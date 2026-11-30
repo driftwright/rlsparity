@@ -6,7 +6,7 @@ import sys
 from types import SimpleNamespace
 
 import pytest
-from django.urls import include, path
+from django.urls import include, path, re_path
 from django.views import View
 
 import rlsparity
@@ -134,6 +134,63 @@ def test_included_nested_resource_is_other():
 
     assert candidates[0].route == "/notes/<int:pk>/comments/"
     assert candidates[0].kind == "other"
+
+
+def _router_like():
+    """The exact patterns a DRF SimpleRouter registers, built by hand."""
+    return [
+        re_path(r"^notes-leaky/$", _view, name="notes-leaky-list"),
+        re_path(r"^notes-leaky/(?P<pk>[^/.]+)/$", _view, name="notes-leaky-detail"),
+        re_path(r"^notes-correct/$", _view, name="notes-correct-list"),
+        re_path(r"^notes-correct/(?P<pk>[^/.]+)/$", _view, name="notes-correct-detail"),
+    ]
+
+
+def test_router_like_re_paths_strip_anchors_and_show_named_groups():
+    candidates = discover_paths([path("api/", include(_router_like()))])
+    view = f"{_view.__module__}.{_view.__qualname__}"
+
+    assert [(c.route, c.name, c.kind, c.view) for c in candidates] == [
+        ("/api/notes-leaky/", "notes-leaky-list", "list", view),
+        ("/api/notes-leaky/<pk>/", "notes-leaky-detail", "detail", view),
+        ("/api/notes-correct/", "notes-correct-list", "list", view),
+        ("/api/notes-correct/<pk>/", "notes-correct-detail", "detail", view),
+    ]
+
+
+def test_unused_paths_matches_router_like_concrete_urls():
+    patterns = [path("api/", include(_router_like()))]
+    used = ["/api/notes-leaky/", "/api/notes-leaky/16/", "/api/notes-leaky/16/?page=2"]
+
+    assert [candidate.route for candidate in unused_paths(patterns, used)] == [
+        "/api/notes-correct/",
+        "/api/notes-correct/<pk>/",
+    ]
+    covered = [*used, "notes-correct-list"]
+    assert [candidate.route for candidate in unused_paths(patterns, covered)] == [
+        "/api/notes-correct/<pk>/"
+    ]
+
+
+def test_nameless_re_path_uses_path_shape_rules():
+    candidates = discover_paths(
+        [
+            re_path(r"^notes/$", _view),
+            re_path(r"^notes/(?P<pk>[^/.]+)/$", _view),
+        ]
+    )
+
+    assert [(c.route, c.kind) for c in candidates] == [
+        ("/notes/", "list"),
+        ("/notes/<pk>/", "detail"),
+    ]
+
+
+def test_re_path_name_suffix_still_wins():
+    candidates = discover_paths([re_path(r"^unusual/(?P<pk>[^/.]+)/$", _view, name="odd-list")])
+
+    assert candidates[0].kind == "list"
+    assert candidates[0].route == "/unusual/<pk>/"
 
 
 def test_dotted_module_path_is_accepted():

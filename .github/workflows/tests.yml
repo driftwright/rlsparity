@@ -211,8 +211,9 @@ jobs:
           export RLSPARITY_DB_HOST=127.0.0.1
           export RLSPARITY_DB_PORT=54321
           cd examples/drf
-          python -m pytest -v 2>&1 | tee pytest.log
+          python -m pytest -v --rlsparity-unused=drfsite.urls 2>&1 | tee pytest.log
           grep -F "10 cases checked: 4 gap, 1 stricter, 5 ok, 0 errored" pytest.log
+          grep -F "Unused URL-conf candidates (0):" pytest.log
 
   example-drf-reusable:
     uses: ./.github/workflows/rlsparity.yml
