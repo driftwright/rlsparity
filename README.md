@@ -429,8 +429,11 @@ RLSPARITY = {
 }
 ```
 
-See [`tests/demo/conftest.py`](tests/demo/conftest.py) for a complete fixture,
-including the table, policy and grants.
+The public examples show a complete fixture setup, including the table, policy
+and grants: [`examples/notes/tests/conftest.py`](examples/notes/tests/conftest.py)
+and [`examples/drf/tests/conftest.py`](examples/drf/tests/conftest.py). They key
+the policy on `app.tenant_id`, not the `app.user_id` shown above, because each
+example serves several tenants.
 
 ### A minimal check
 
@@ -609,13 +612,14 @@ model and the leaked ids:
 
 ```
 GAP  GET /notes/leaky/  as bob
-     view returned 200 with RLS bypassed; leaked ids [1, 2] from model contenttypes.Note to bob under RLS
+     view returned 200 with RLS bypassed; leaked ids [9] from model notes.Note to bob under RLS
 ```
 
 This output comes from the leaky list view in
-[`tests/demo/views.py`](tests/demo/views.py). A view id the policy allows but the
-view omits is STRICTER. The end-of-run summary reports it and the test does not
-fail:
+[`examples/notes`](examples/notes/README.md). Ids can differ on a reused
+database; run with `--create-db` to see the same id. A view id the policy allows
+but the view omits is STRICTER. The end-of-run summary reports it and the test
+does not fail:
 
 ```
 STRICTER  GET /notes/partial/  as alice
@@ -699,23 +703,24 @@ The view write and the policy write both run in savepoints that are always
 rolled back. The database is not changed.
 
 If the view allows a write that the policy rejects, the case is a GAP and the
-test fails. This is the `leaky_update` view in
-[`tests/demo/views.py`](tests/demo/views.py): bob updates alice's note, and the
-update policy hides that row from him.
+test fails. In [`examples/drf`](examples/drf/README.md), alice updates bob's note
+through the leaky viewset, and the update policy hides that row from her:
 
 ```
-GAP  PATCH /notes/1/leaky-update/  as bob
-     view returned 204 with RLS bypassed; policy rejects the update of contenttypes.Note.1 for bob under RLS
+GAP  PATCH /api/notes-leaky/15/  as alice
+     view returned 200 with RLS bypassed; policy rejects the update of api.Note.15 for alice under RLS
 ```
 
-A create is a GAP in the same way when `WITH CHECK` rejects the new row. In this
-example, bob creates a note with alice as the owner through the `leaky_create`
-view:
+A create is a GAP in the same way when `WITH CHECK` rejects the new row. In the
+same example, bob inserts a note into alice's tenant through the leaky viewset:
 
 ```
-GAP  POST /notes/create/2/leaky/  as bob
+GAP  POST /api/notes-leaky/  as bob
      view returned 201 with RLS bypassed; policy rejects the insert for bob under RLS
 ```
+
+The `.15` id comes from a fresh `--create-db` run of the DRF example suite; on a
+reused database the id can differ.
 
 If the view refuses a write that the policy allows, the case is STRICTER. It is
 reported and the test does not fail. The line is built like a GAP line, with the
@@ -826,13 +831,14 @@ RLSPARITY = {
 
 #### What you see
 
-This is a demo run of a leaky paginated viewset. Alice owns the first three
-visible rows and the leaked row is on page 2. Following `next` finds it. The demo
-model is labelled `contenttypes.Note` because it borrows that app label.
+This is a real run of the leaky paginated viewset in
+[`examples/drf`](examples/drf/README.md). Alice has two notes and bob has one;
+with `page_size` set to 2, alice's notes fill page 1 and bob's id leaks on
+page 2. Following `next` finds it.
 
 ```
 GAP  GET /api/notes-leaky/  as alice
-     view returned 200 with RLS bypassed; leaked ids [3] from model contenttypes.Note to alice under RLS
+     view returned 200 with RLS bypassed; leaked ids [3] from model api.Note to alice under RLS
 ```
 
 Without `next_url` the same check reads page 1 only. It reports STRICTER when

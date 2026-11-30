@@ -83,6 +83,21 @@ def test_readme_report_example_is_a_version_one_report():
     assert {case["model"] for case in report["cases"]} == {"api.Note"}
 
 
+def test_readme_gap_samples_come_from_the_public_examples():
+    text = README.read_text(encoding="utf-8")
+
+    drf_section = text.split("#### What you see", 1)[1].split("\n#### ", 1)[0]
+    assert "api.Note" in drf_section
+    assert "contenttypes.Note" not in drf_section
+    assert "leaked ids [3] from model api.Note to alice under RLS" in drf_section
+
+    assert "tests/demo" not in text
+    assert "contenttypes.Note" not in text
+    assert "leaked ids [9] from model notes.Note to bob under RLS" in text
+    assert "policy rejects the update of api.Note.15 for alice under RLS" in text
+    assert "policy rejects the insert for bob under RLS" in text
+
+
 def test_readme_quickstart_shows_the_real_notes_example_summary():
     text = README.read_text(encoding="utf-8")
 
