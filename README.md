@@ -134,9 +134,68 @@ returns the other tenant's id. Eight are OK, including the correct views that
 hide the other tenant's note. The six tests pass because the example asserts
 the GAPs.
 
-4. Now do this in your app. Follow [Install](#install) and
-   [Settings and roles](#settings-and-roles) to point the plugin at your test
-   database, then copy the shape of the example's `Case` and `ListCase` tests.
+4. Now do this in your app. [Start with your own project](#start-with-your-own-project)
+   goes from install through one hand-written `Case` to
+   `--rlsparity-unused`.
+
+## Start with your own project
+
+The notes example shows the shape; this is the shortest path to a first check in
+your own app.
+
+1. **Install.** `pip install rlsparity` and `pip install pytest-django`. [Install](#install)
+   covers pointing `DATABASES` at PostgreSQL and setting
+   `DJANGO_SETTINGS_MODULE` in `pytest.ini`.
+
+2. **Roles.** Follow [Settings and roles](#settings-and-roles) to call
+   `ensure_roles` and grant the two parity roles access. The test connection must
+   be a superuser, because `ensure_roles` creates those roles.
+
+3. **Write one `Case`.** The `rlsparity` fixture and the public `Case` /
+   `Principal` API are enough; nothing registers cases for you. This is the
+   "correct view is OK" shape from [A minimal check](#a-minimal-check):
+
+```python
+# tests/test_notes.py
+from notes.models import Note
+from rlsparity import Case, Principal
+
+
+def test_own_note_matches_the_policy(rlsparity, rls_roles, bob, note_of_bob):
+    finding = rlsparity.check(
+        Case(
+            principal=Principal(bob, label="bob"),
+            url=f"/notes/{note_of_bob.pk}/correct/",
+            model=Note,
+            pk=note_of_bob.pk,
+        )
+    )
+
+    assert finding.verdict == "OK"
+```
+
+`discover_paths` can list URL-conf candidates, but it does not register cases;
+see [Candidates from a URL conf](#candidates-from-a-url-conf).
+
+4. **See what's left.** Run the tests with the unused-candidate report:
+
+```bash
+python -m pytest --rlsparity-unused=myproject.urls
+```
+
+Or set `rlsparity_unused = myproject.urls` in `pytest.ini` /
+`[tool.pytest.ini_options]`. The report is opt-in and silent without the flag; it
+does not register cases, request URLs or fail the run. Admin and static prefixes
+are ignored by default; add more with `--rlsparity-unused-ignore` /
+`rlsparity_unused_ignore`. The header is `Unused URL-conf candidates (N):`, so a
+covered URL conf ends with:
+
+```
+Unused URL-conf candidates (0):
+```
+
+A non-empty report lists each candidate's kind, route, name and dotted view path.
+See [Candidates from a URL conf](#candidates-from-a-url-conf) for details.
 
 ## Usage
 
