@@ -1,5 +1,6 @@
 """Pytest plugin providing the ``rlsparity`` fixture."""
 
+import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from typing import Any
@@ -370,6 +371,12 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         metavar="PREFIX",
         help="also ignore unused candidates whose route, name or view starts with PREFIX",
     )
+    parser.addoption(
+        "--rlsparity-unused-stubs",
+        action="store_true",
+        default=False,
+        help="print copy-paste case stubs for unused URL-conf candidates",
+    )
     parser.addini(
         "rlsparity_all",
         "include OK cases in the end-of-run rlsparity summary table",
@@ -397,6 +404,12 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "extra prefixes of unused URL-conf candidates to ignore",
         type="linelist",
         default=[],
+    )
+    parser.addini(
+        "rlsparity_unused_stubs",
+        "print copy-paste case stubs for unused URL-conf candidates",
+        type="bool",
+        default=False,
     )
 
 
@@ -462,6 +475,44 @@ def _unused_candidates(config: Any, urlconf: Any) -> tuple[Any, ...]:
     return unused_paths(urlconf, _used_urls(), ignore=_unused_ignores(config))
 
 
+_STUB_CONVERTER = re.compile(r"<([^>]+)>")
+
+
+def _unused_stubs_enabled(config: Any) -> bool:
+    return bool(_option(config, "--rlsparity-unused-stubs", False)) or bool(
+        _ini(config, "rlsparity_unused_stubs", False)
+    )
+
+
+def _stub_url(route: str) -> str:
+    """Rewrite Django converters as pasteable ``{name}`` placeholders."""
+
+    def placeholder(match: re.Match[str]) -> str:
+        converter, colon, name = match.group(1).partition(":")
+        return "{" + (name if colon else converter) + "}"
+
+    return _STUB_CONVERTER.sub(placeholder, route)
+
+
+def _stub_lines(candidate: Any) -> list[str]:
+    name = candidate.name or "-"
+    lines = [f"# {candidate.kind}  {name}  {candidate.view}"]
+    if candidate.kind == "other":
+        lines[0] += " (may be a write or a nested route; WriteCase is documented)"
+    case = "ListCase" if candidate.kind == "list" else "Case"
+    lines.extend(
+        [
+            f"{case}(",
+            "    principal=Principal(...),",
+            f'    url="{_stub_url(candidate.route)}",',
+            "    model=...",
+        ]
+    )
+    lines.append("    ids=..." if candidate.kind == "list" else "    pk=...")
+    lines.append(")")
+    return lines
+
+
 def _write_unused(terminalreporter: Any, config: Any, urlconf: Any) -> None:
     try:
         candidates = _unused_candidates(config, urlconf)
@@ -478,6 +529,15 @@ def _write_unused(terminalreporter: Any, config: Any, urlconf: Any) -> None:
             f"  {candidate.kind:<7} {candidate.route:<{width}}   "
             f"{name:<{name_width}}   {candidate.view}"
         )
+
+    if not candidates or not _unused_stubs_enabled(config):
+        return
+    terminalreporter.write_line("Unused case stubs:")
+    for index, candidate in enumerate(candidates):
+        if index:
+            terminalreporter.write_line("")
+        for line in _stub_lines(candidate):
+            terminalreporter.write_line(line)
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:

@@ -197,6 +197,15 @@ Unused URL-conf candidates (0):
 A non-empty report lists each candidate's kind, route, name and dotted view path.
 See [Candidates from a URL conf](#candidates-from-a-url-conf) for details.
 
+To turn that same report into copy-paste stubs, add
+`--rlsparity-unused-stubs` or set `rlsparity_unused_stubs = true`. Stubs print
+only after the [unused report](#candidates-from-a-url-conf) is already on: list
+candidates become `ListCase`, detail and other candidates become `Case`, and the
+`Principal`, `model` and `pk` / `ids` placeholders are left for you to fill in.
+Each stub has its kind, URL name and dotted view path in a comment above it. The
+stubs are not registered or run, and the run still does not fail on unused
+routes.
+
 ## Usage
 
 A condensed checklist for setting up and fixing checks is in [AGENTS.md](AGENTS.md).
@@ -762,7 +771,9 @@ Add ignore prefixes with `--rlsparity-unused-ignore=PREFIX` or the
 register cases, request URLs or fail the run, and is silent unless opted in.
 A non-empty report shows each candidate's kind, route, name and dotted view
 path. When a JSON report is also written, it includes the same list under
-`unused`.
+`unused`. Add `--rlsparity-unused-stubs` / `rlsparity_unused_stubs` to print
+copy-paste `ListCase` / `Case` stubs for those candidates; they are not
+registered or run.
 
 ### Search and filter views
 
