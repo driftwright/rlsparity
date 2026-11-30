@@ -1039,7 +1039,8 @@ STRICTER  list          GET     /notes/    bob        1 id           2 ids
 ERROR     write:update  PATCH   /notes/3/  bob        -              -
 ```
 
-Run pytest with `-v` to list OK cases in the table too.
+Run pytest with `-v`, or pass `--rlsparity-all`, to list OK cases in the table too.
+`--rlsparity-all` does this without enabling pytest's verbose test listing.
 
 ### Current limits
 
