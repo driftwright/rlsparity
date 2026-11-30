@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A reusable GitHub Actions workflow (`.github/workflows/rlsparity.yml`) runs the
   checks against a Postgres service and uploads the JSON report.
 
+### Documentation
+
+- The Quickstart and the notes example document Windows PowerShell setup,
+  including activation and `$env:` connection variables for Compose.
+
 ## [0.3.0] - 2026-11-30
 
 ### Added

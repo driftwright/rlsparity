@@ -78,6 +78,30 @@ same variables. For peer authentication, leave `USER`, `PASSWORD`, `HOST` and
 `ensure_roles` creates the two parity roles. The
 [example README](examples/notes/README.md) covers those details.
 
+On Windows, use PowerShell. The `python -m venv .venv` and
+`pip install -e . pytest-django` commands are the same; activate with
+`.venv\Scripts\Activate.ps1`. Docker Desktop runs the same Compose command from
+the repository root. Set the Compose connection values with `$env:` assignments:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e . pytest-django
+
+docker compose -f examples/notes/compose.yaml up -d --wait
+
+$env:RLSPARITY_DB_NAME = "rlsparity_test"
+$env:RLSPARITY_DB_USER = "postgres"
+$env:RLSPARITY_DB_PASSWORD = "postgres"
+$env:RLSPARITY_DB_HOST = "127.0.0.1"
+$env:RLSPARITY_DB_PORT = "54321"
+```
+
+Peer authentication is a Unix-only option. On Windows, set all five variables,
+whether you use the Compose database or a local password-authenticated server.
+See the [example README](examples/notes/README.md#use-an-existing-server) for
+existing-server detail.
+
 3. Run the example tests from `examples/notes`:
 
 ```bash
