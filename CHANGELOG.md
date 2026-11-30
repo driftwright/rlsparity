@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-30
+
 ### Added
 
 - `--rlsparity-all` includes OK cases in the end-of-run summary table without
