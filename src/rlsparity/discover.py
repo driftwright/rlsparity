@@ -16,6 +16,8 @@ _LIST_SUFFIXES = ("-list", "_list")
 _DETAIL_SUFFIXES = ("-detail", "_detail")
 _CONVERTER = re.compile(r"<[^>]+>")
 _NAMED_GROUP = re.compile(r"\(\?P<([^>]+)>[^)]*\)")
+_FORMAT_SUFFIX = re.compile(r"\\\.<format>")
+_OPTIONAL_SLASH = re.compile(r"/\?(?=\$|$)")
 
 DEFAULT_UNUSED_IGNORES: tuple[str, ...] = (
     "/admin/",
@@ -82,8 +84,22 @@ def _ignored(candidate: PathCandidate, prefixes: tuple[str, ...]) -> bool:
 def _used(candidate: PathCandidate, urls: list[str], names: set[str]) -> bool:
     if candidate.name is not None and candidate.name in names:
         return True
-    pattern = _route_matcher(candidate.route)
-    return any(url == candidate.route or pattern.fullmatch(url) for url in urls)
+    if _route_used(candidate.route, urls):
+        return True
+    base = _format_suffix_base(candidate.route)
+    return base is not None and _route_used(base, urls)
+
+
+def _route_used(route: str, urls: list[str]) -> bool:
+    pattern = _route_matcher(route)
+    return any(url == route or pattern.fullmatch(url) for url in urls)
+
+
+def _format_suffix_base(route: str) -> str | None:
+    suffix = ".<format>/"
+    if route.endswith(suffix):
+        return _normalise_route(route[: -len(suffix)] + "/")
+    return None
 
 
 def _route_matcher(route: str) -> re.Pattern[str]:
@@ -113,6 +129,9 @@ def _walk(
 def _normalise_piece(pattern: str) -> str:
     """Rewrite DRF-style named groups and drop the anchors Django adds."""
     pattern = _NAMED_GROUP.sub(r"<\1>", pattern)
+    if _FORMAT_SUFFIX.search(pattern):
+        pattern = _FORMAT_SUFFIX.sub(".<format>", pattern)
+        pattern = _OPTIONAL_SLASH.sub("/", pattern)
     pattern = pattern.removeprefix("^")
     pattern = pattern.removesuffix("$")
     return pattern

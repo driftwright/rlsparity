@@ -680,10 +680,12 @@ pytest plugin unless the test imports it. Version 1 covers `path()` and nested
 `include()` (including namespaces). Anchors are stripped from joined
 `re_path()` / router patterns, and named groups such as `(?P<pk>[^/.]+)` are
 shown as `<pk>` and match one path segment, so unused-candidate matching works
-with the concrete URLs tests already use. `kind` follows the same path-shape
-rules as `path()`, while `-list` / `-detail` name suffixes still win. It does
-not infer models, methods or concrete object URLs, does not walk the Django
-admin specially, and does not expand locale prefixes or custom converter
+with the concrete URLs tests already use. DefaultRouter-style format-suffix
+routes (`\.(?P<format>...)` on the last segment) are shown as `.<format>` and
+count as used when the unsuffixed base URL was checked. `kind` follows the same
+path-shape rules as `path()`, while `-list` / `-detail` name suffixes still win.
+It does not infer models, methods or concrete object URLs, does not walk the
+Django admin specially, and does not expand locale prefixes or custom converter
 behaviour.
 
 Opt in to an end-of-run list of candidates that no checked case used with
