@@ -1372,7 +1372,7 @@ permissions:
 
 jobs:
   parity:
-    uses: driftwright/rlsparity/.github/workflows/rlsparity.yml@main
+    uses: driftwright/rlsparity/.github/workflows/rlsparity.yml@v0.3.1
     with:
       install: pip install -r requirements.txt rlsparity pytest-django
 ```
@@ -1387,8 +1387,8 @@ Useful inputs are `working-directory`, `pytest-args`, `report-path`,
 `python-version`, `django-settings-module`, and the `postgres-*` inputs
 (`postgres-image`, `postgres-db`, `postgres-user`, `postgres-password`). A project
 that uses the DRF extra can pass
-`install: pip install -r requirements.txt "rlsparity[drf]" pytest-django`. Pin
-`@main` until a later release tag contains the workflow file. This repository
+`install: pip install -r requirements.txt "rlsparity[drf]" pytest-django`. Pin `@v0.3.1` to use the workflow shipped in that release, or `@main` to
+follow the latest revision. This repository
 calls the same workflow for `examples/notes` and `examples/drf`.
 
 ### GAP and STRICTER

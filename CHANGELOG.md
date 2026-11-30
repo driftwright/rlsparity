@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- The README documents pinning the reusable workflow to `@v0.3.1` as well as `@main`.
+
 ## [0.3.1] - 2026-11-30
 
 ### Added
