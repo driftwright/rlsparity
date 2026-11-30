@@ -174,8 +174,10 @@ def test_own_note_matches_the_policy(rlsparity, rls_roles, bob, note_of_bob):
     assert finding.verdict == "OK"
 ```
 
-`discover_paths` can list URL-conf candidates, but it does not register cases;
-see [Candidates from a URL conf](#candidates-from-a-url-conf).
+`discover_paths` lists URL-conf candidates without registering cases.
+`cases_from_paths` turns them into `Case` / `ListCase` objects once you supply
+the principals, models and pks or ids; you still pass the list to `check_all`.
+See [Candidates from a URL conf](#candidates-from-a-url-conf).
 
 4. **See what's left.** Run the tests with the unused-candidate report:
 
@@ -761,6 +763,28 @@ It does not infer models, methods or concrete object URLs, does not walk the
 Django admin specially, does not expand one candidate per language, and does
 not invent custom converter behaviour beyond the `re_path()` and format-suffix
 handling above.
+
+`cases_from_paths` turns candidates into `Case` / `ListCase` objects once you
+supply the principals, models and pks or ids. It does not request URLs or
+register tests; you still pass the list to `check_all`.
+
+```python
+from notes.models import Note
+from rlsparity import Principal
+from rlsparity.discover import cases_from_paths
+
+cases = cases_from_paths(
+    "myproject.urls",
+    [Principal(bob, label="bob"), Principal(alice, label="alice")],
+    models={"notes:note-detail": Note, "notes:note-list": Note},
+    pks=[alice_note.pk, bob_note.pk],
+    ids="results.*.id",
+)
+findings = rlsparity.check_all(cases)
+```
+
+Unmapped or incomplete candidates are skipped; `WriteCase` is not built.
+Format-suffix and `other` routes are left for hand-written cases.
 
 Opt in to an end-of-run list of candidates that no checked case used with
 `pytest --rlsparity-unused=myproject.urls`, or set
@@ -1433,7 +1457,8 @@ the same effect. STRICTER is reported and does not fail the run unless you pass
 - Only explicitly declared cases are checked. It proves nothing about cases you
   do not declare. `discover_paths` can list URL patterns from a conf but does not
   register or run them. The opt-in unused-candidate report is a listing, not a
-  complete inventory.
+  complete inventory. `cases_from_paths` only builds objects from a mapping you
+  supply and does not register or run them by itself.
 - PostgreSQL, Django >= 4.2 and pytest are required. CI tests Python 3.10–3.13
   with Django 4.2, 5.2 and 6.1; Django 6.1 needs Python 3.12 or later.
 

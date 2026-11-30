@@ -1,13 +1,14 @@
 """List candidates from a Django URL conf for hand-written parity cases.
 
 Import this from your tests. It only inspects a Django URL conf; it does not
-request URLs and does not register cases.
+request URLs and does not register cases. ``cases_from_paths`` builds
+``Case`` / ``ListCase`` objects from a mapping the caller supplies.
 """
 
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
 from django.urls import get_resolver
@@ -17,6 +18,9 @@ from django.urls.resolvers import (
     URLPattern,
     URLResolver,
 )
+
+if TYPE_CHECKING:
+    from rlsparity import Case, ListCase, Principal
 
 _LIST_SUFFIXES = ("-list", "_list")
 _DETAIL_SUFFIXES = ("-detail", "_detail")
@@ -218,3 +222,90 @@ def _classify(route: str, name: str | None) -> str:
     if "<" not in route:
         return "list"
     return "other"
+
+
+_STUB_CONVERTER = re.compile(r"<([^>]+)>")
+_PLACEHOLDER = re.compile(r"\{[^}]+\}")
+_MISSING = object()
+
+
+def _placeholder(match: re.Match[str]) -> str:
+    converter, colon, name = match.group(1).partition(":")
+    return f"{{{name if colon else converter}}}"
+
+
+def _lookup(mapping: Mapping[str, Any], candidate: Any) -> Any:
+    for key in (candidate.name, candidate.route, candidate.view):
+        if key is not None and key in mapping:
+            return mapping[key]
+    return _MISSING
+
+
+def cases_from_paths(
+    source: Any,
+    principals: Iterable["Principal"],
+    *,
+    models: Mapping[str, Any],
+    pks: Mapping[str, Iterable[Any]] | Iterable[Any] | None = None,
+    ids: Mapping[str, Any] | Any = None,
+    ignore: Iterable[str] = (),
+) -> list["Case | ListCase"]:
+    """Build Case and ListCase objects from URL-conf candidates.
+
+    ``source`` is a Django URL conf (dotted path, module, or urlpatterns) or a
+    sequence of ``PathCandidate``. It does not request URLs or register tests;
+    unmapped or incomplete candidates are skipped.
+
+    .. code-block:: python
+
+        cases = cases_from_paths(
+            "myproject.urls", [Principal(alice, label="alice")],
+            models={"notes:note-detail": Note}, pks=[alice_note.pk], ids="results.*.id",
+        )
+        findings = rlsparity.check_all(cases)
+    """
+    principals = list(principals)
+    if not principals or not models:
+        return []
+    from rlsparity import Case, ListCase
+
+    sequence = isinstance(source, Sequence) and not isinstance(source, str)
+    candidates = list(source) if sequence else []
+    if not sequence or (
+        candidates and not all(isinstance(item, PathCandidate) for item in candidates)
+    ):
+        candidates = list(discover_paths(source))
+    prefixes = DEFAULT_UNUSED_IGNORES + tuple(ignore)
+    pks_for_all = None if isinstance(pks, Mapping) or pks is None else list(pks)
+    pks = {key: list(value) for key, value in pks.items()} if isinstance(pks, Mapping) else pks
+
+    cases: list[Case | ListCase] = []
+    for candidate in candidates:
+        fields = (candidate.route, candidate.name or "", candidate.view)
+        if any(field.startswith(prefix) for prefix in prefixes for field in fields):
+            continue
+        model = _lookup(models, candidate)
+        if model is _MISSING or candidate.kind not in ("list", "detail"):
+            continue
+        if ".<format>" in candidate.route:
+            continue
+        url = _STUB_CONVERTER.sub(_placeholder, candidate.route)
+        if candidate.kind == "list":
+            ids_value = _lookup(ids, candidate) if isinstance(ids, Mapping) else ids
+            if ids_value is not None and ids_value is not _MISSING and not _PLACEHOLDER.search(url):
+                cases += [ListCase(p, url, model, ids_value) for p in principals]
+            continue
+        row_pks = _lookup(pks, candidate) if isinstance(pks, Mapping) else pks_for_all
+        if row_pks is _MISSING or not row_pks:
+            continue
+        if _PLACEHOLDER.search(url):
+            try:
+                urls = [url.format(pk=pk) for pk in row_pks]
+            except (KeyError, IndexError, ValueError):
+                continue
+            if any(_PLACEHOLDER.search(detail_url) for detail_url in urls):
+                continue
+            cases += [Case(p, u, model, pk) for p in principals for u, pk in zip(urls, row_pks)]
+        else:
+            cases += [Case(p, url, model, pk) for p in principals for pk in row_pks]
+    return cases
