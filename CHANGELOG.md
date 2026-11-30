@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Property-based tests cover the verdict logic (truth table, swap symmetry,
   list-versus-detail consistency, report counts).
+- CI runs the notes example through the documented Compose file and checks the
+  expected end-of-run summary line.
 
 ### Documentation
 
