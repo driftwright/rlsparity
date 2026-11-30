@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   list-versus-detail consistency, report counts).
 - CI runs the notes example through the documented Compose file and checks the
   expected end-of-run summary line.
+- CI also runs the test suite on Django 6.1.
 
 ### Documentation
 
