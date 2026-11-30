@@ -150,6 +150,14 @@ def test_notes_example_readme_documents_the_unused_candidate_report():
     assert "12 cases checked: 4 gap, 0 stricter, 8 ok, 0 errored" in text
 
 
+def test_drf_example_readme_documents_the_unused_candidate_report():
+    text = DRF_EXAMPLE_README.read_text(encoding="utf-8")
+
+    assert "--rlsparity-unused=drfsite.urls" in text
+    assert "Unused URL-conf candidates (0):" in text
+    assert "10 cases checked: 4 gap, 1 stricter, 5 ok, 0 errored" in text
+
+
 def test_example_existing_server_password_block_uses_the_local_port():
     text = EXAMPLE_README.read_text(encoding="utf-8")
     section = text.split("### Use an existing server", 1)[1].split("\n### ", 1)[0]

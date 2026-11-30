@@ -140,5 +140,25 @@ Note ids can differ between runs and on a reused test database, because the
 sequence is not rolled back with each test. To force a fresh database and see
 the same ids as above, run `python -m pytest -v --create-db`.
 
+### Check for unused URL-conf candidates
+
+To list routes that no checked case used, run the same tests with the
+`--rlsparity-unused` option:
+
+```bash
+python -m pytest -v --rlsparity-unused=drfsite.urls
+```
+
+`drfsite.urls` is the example's `ROOT_URLCONF`. The example checks every route:
+the list, detail and write cases share those URLs, so the unused report is
+empty. Add `--create-db` if you are matching the documented ids. The locked
+summary and the last line are:
+
+```
+10 cases checked: 4 gap, 1 stricter, 5 ok, 0 errored
+...
+Unused URL-conf candidates (0):
+```
+
 To inspect the schema by hand, run the migrations with
 `python manage.py migrate`. Use a database you are happy to change.

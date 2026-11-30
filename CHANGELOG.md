@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   path-shape rules as `path()`.
 - STRICTER list messages now hint that omitted ids may be on a later page when
   no `next_url` callback was passed.
+- The DRF example documents `--rlsparity-unused=drfsite.urls` and its empty
+  unused-candidate report, and the DRF Compose CI job checks both locked lines.
 
 ### Documentation
 
