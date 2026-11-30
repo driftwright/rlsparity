@@ -98,6 +98,15 @@ def test_readme_gap_samples_come_from_the_public_examples():
     assert "policy rejects the insert for bob under RLS" in text
 
 
+def test_readme_list_stricter_sample_comes_from_the_drf_example():
+    text = README.read_text(encoding="utf-8")
+    section = text.split("### List endpoints", 1)[1].split("\n### ", 1)[0]
+
+    assert "omitted ids [7] to alice under RLS" in section
+    assert "api.Note" in section
+    assert "/notes/partial/" not in section
+
+
 def test_readme_quickstart_shows_the_real_notes_example_summary():
     text = README.read_text(encoding="utf-8")
 
