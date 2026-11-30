@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-11-30
+
 ### Added
 
 - Opt-in `rlsparity.discover.cases_from_paths` builds `Case` / `ListCase` from URL-conf candidates
