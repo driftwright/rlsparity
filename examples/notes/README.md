@@ -131,5 +131,24 @@ so the suite itself passes.
 Note ids can differ on a reused test database. To see the same ids, run against
 a fresh database with `python -m pytest -v --create-db`.
 
+### Check for unused URL-conf candidates
+
+To list routes that no checked case used, run the same tests with the
+`--rlsparity-unused` option:
+
+```bash
+python -m pytest -v --rlsparity-unused=notes.views
+```
+
+`notes.views` is the example's `ROOT_URLCONF`. The example checks every route
+in it, so the unused report is empty. Add `--create-db` if you are matching the
+documented ids. The locked summary and the last line are:
+
+```
+12 cases checked: 4 gap, 0 stricter, 8 ok, 0 errored
+...
+Unused URL-conf candidates (0):
+```
+
 To inspect the schema by hand, run the migrations with
 `python manage.py migrate`. Use a database you are happy to change.

@@ -142,6 +142,14 @@ def test_drf_example_readme_shows_the_real_summary_and_compose_port():
     assert "54321" in text
 
 
+def test_notes_example_readme_documents_the_unused_candidate_report():
+    text = EXAMPLE_README.read_text(encoding="utf-8")
+
+    assert "--rlsparity-unused=notes.views" in text
+    assert "Unused URL-conf candidates (0):" in text
+    assert "12 cases checked: 4 gap, 0 stricter, 8 ok, 0 errored" in text
+
+
 def test_example_existing_server_password_block_uses_the_local_port():
     text = EXAMPLE_README.read_text(encoding="utf-8")
     section = text.split("### Use an existing server", 1)[1].split("\n### ", 1)[0]
