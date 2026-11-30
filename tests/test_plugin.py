@@ -1178,9 +1178,11 @@ def test_error_message_matches_the_report_module():
 
 
 class FakeConfig:
-    def __init__(self, report, fail_on_stricter=False):
+    def __init__(self, report=None, fail_on_stricter=False, ini=None):
         self.report = report
         self.fail_on_stricter = fail_on_stricter
+        self.ini = ini or {}
+        self.option = SimpleNamespace(verbose=0)
 
     def getoption(self, name):
         if name == "--rlsparity-report":
@@ -1189,10 +1191,15 @@ class FakeConfig:
             return self.fail_on_stricter
         raise KeyError(name)
 
+    def getini(self, name):
+        if name in self.ini:
+            return self.ini[name]
+        raise KeyError(name)
+
 
 class FakeSession:
-    def __init__(self, report=None, fail_on_stricter=False):
-        self.config = FakeConfig(report, fail_on_stricter)
+    def __init__(self, report=None, fail_on_stricter=False, ini=None):
+        self.config = FakeConfig(report, fail_on_stricter, ini)
         self.exitstatus = 0
 
 
@@ -1258,6 +1265,56 @@ def test_sessionfinish_writes_a_zero_case_report(tmp_path):
     }
 
 
+def test_sessionfinish_writes_a_report_from_the_ini_path(tmp_path):
+    path = tmp_path / "ini-report.json"
+
+    pytest_sessionfinish(FakeSession(ini={"rlsparity_report": str(path)}), 0)
+
+    assert json.loads(path.read_text(encoding="utf-8"))["version"] == 1
+
+
+def test_sessionfinish_cli_report_path_wins_over_the_ini(tmp_path):
+    cli_path = tmp_path / "cli-report.json"
+    ini_path = tmp_path / "ini-report.json"
+
+    pytest_sessionfinish(
+        FakeSession(report=str(cli_path), ini={"rlsparity_report": str(ini_path)}), 0
+    )
+
+    assert cli_path.exists()
+    assert not ini_path.exists()
+
+
+def test_summary_names_the_report_path(tmp_path):
+    FINDINGS.append(compare(False, True, url="/stricter/", method="GET", principal="bob"))
+    path = tmp_path / "report.json"
+    config = SimpleNamespace(
+        option=SimpleNamespace(verbose=0),
+        getoption=lambda name: str(path) if name == "--rlsparity-report" else False,
+        getini=lambda name: "",
+    )
+    reporter = Reporter(config)
+
+    pytest_terminal_summary(reporter)
+
+    assert reporter.lines[-1] == f"JSON report written to {path}"
+
+
+def test_summary_names_the_ini_report_path(tmp_path):
+    FINDINGS.append(compare(False, True, url="/stricter/", method="GET", principal="bob"))
+    path = tmp_path / "ini-report.json"
+    config = SimpleNamespace(
+        option=SimpleNamespace(verbose=0),
+        getoption=lambda name: None,
+        getini=lambda name: str(path) if name == "rlsparity_report" else False,
+    )
+    reporter = Reporter(config)
+
+    pytest_terminal_summary(reporter)
+
+    assert reporter.lines[-1] == f"JSON report written to {path}"
+
+
 def _record_ok_and_stricter():
     FINDINGS.extend(
         [
@@ -1283,6 +1340,25 @@ def test_sessionfinish_fails_an_ok_and_stricter_run_with_the_flag():
     pytest_sessionfinish(session, 0)
 
     assert session.exitstatus == pytest.ExitCode.TESTS_FAILED
+
+
+def test_sessionfinish_fails_an_ok_and_stricter_run_from_the_ini():
+    _record_ok_and_stricter()
+    session = FakeSession(ini={"rlsparity_fail_on_stricter": True})
+
+    pytest_sessionfinish(session, 0)
+
+    assert session.config.option.verbose == 0
+    assert session.exitstatus == pytest.ExitCode.TESTS_FAILED
+
+
+def test_sessionfinish_keeps_stricter_successful_with_the_ini_off():
+    _record_ok_and_stricter()
+    session = FakeSession(ini={"rlsparity_fail_on_stricter": False})
+
+    pytest_sessionfinish(session, 0)
+
+    assert session.exitstatus == 0
 
 
 def test_sessionfinish_does_not_override_a_failed_run():
