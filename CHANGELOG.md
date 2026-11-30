@@ -30,7 +30,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   names and likely kinds without registering cases or requesting URLs.
 - `PathCandidate.view` is the dotted path of the callback, with a class-based
   view reported as its class rather than `as_view`.
-- An opt-in end-of-run report lists unused URL-conf candidates, enabled by `--rlsparity-unused` / `rlsparity_unused`.
 
 ### Changed
 
