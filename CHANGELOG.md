@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shows a STRICTER paginated list check without `next_url`.
 - The opt-in `rlsparity.discover.discover_paths` helper lists URL-conf patterns,
   names and likely kinds without registering cases or requesting URLs.
+- `PathCandidate.view` is the dotted path of the callback, with a class-based
+  view reported as its class rather than `as_view`.
 
 ### Changed
 

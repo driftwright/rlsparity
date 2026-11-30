@@ -643,7 +643,18 @@ for candidate in discover_paths("myproject.urls"):
 ```
 
 Each candidate has the pattern `route` (converters such as `<int:pk>` kept), the
-namespaced `name` (or `None`), and a rough `kind`: `list`, `detail` or `other`.
+namespaced `name` (or `None`), a rough `kind`: `list`, `detail` or `other`, and
+`view`, the dotted path of the callback. A class-based view reports the class,
+for example `notes.views.NoteDetail`, not `...as_view`. Filter by it to pick a
+candidate by the view it points at:
+
+```python
+candidate = next(
+    c for c in discover_paths("myproject.urls")
+    if c.view == "notes.views.leaky_note"
+)
+```
+
 The caller still supplies the principal, model and pk, and still constructs the
 case. Build a detail case with `reverse`:
 
