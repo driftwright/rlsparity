@@ -903,6 +903,10 @@ ask for the JSON report.
 python -m pytest --rlsparity-report=reports/rlsparity.json
 ```
 
+Instead of the flag, set `rlsparity_report = PATH` in `pytest.ini` or under
+`[tool.pytest.ini_options]`; the `--rlsparity-report` flag wins when both are set.
+When a report is written, the end-of-run summary names the file.
+
 The report records the cases that ran through `check` or `check_all` on the
 checker, in the order checked, including errors between findings. `missing_grants`
 lists grants reported by `checker.missing_grants` or by a `MissingGrants` error
@@ -1264,7 +1268,8 @@ Run pytest with `-v`, or pass `--rlsparity-all`, to list OK cases in the table t
 `--rlsparity-all` does this without enabling pytest's verbose test listing. Set
 `rlsparity_all = true` in `pytest.ini`, or under `[tool.pytest.ini_options]`, for
 the same effect. STRICTER is reported and does not fail the run unless you pass
-`--rlsparity-fail-on-stricter`.
+`--rlsparity-fail-on-stricter`, or set `rlsparity_fail_on_stricter = true` in
+`pytest.ini` / `[tool.pytest.ini_options]`.
 
 ### Current limits
 

@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `[tool.pytest.ini_options]`, like `--rlsparity-all`.
 - `--rlsparity-fail-on-stricter` fails the run when any STRICTER case was
   recorded.
+- The `rlsparity_fail_on_stricter` ini option does the same from `pytest.ini`
+  or `[tool.pytest.ini_options]`.
+- The `rlsparity_report` ini option writes the JSON report to a path, and the
+  end-of-run summary names the file.
 - A reusable GitHub Actions workflow (`.github/workflows/rlsparity.yml`) runs the
   checks against a Postgres service and uploads the JSON report.
 - PyPI classifiers list the tested Python versions (3.10–3.13) and Django

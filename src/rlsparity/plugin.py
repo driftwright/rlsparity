@@ -353,6 +353,17 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         type="bool",
         default=False,
     )
+    parser.addini(
+        "rlsparity_fail_on_stricter",
+        "fail the pytest run when any STRICTER case was recorded",
+        type="bool",
+        default=False,
+    )
+    parser.addini(
+        "rlsparity_report",
+        "write a JSON report of the RLS parity run to this path",
+        default="",
+    )
 
 
 def _option(config: Any, name: str, default: Any = None) -> Any:
@@ -366,6 +377,25 @@ def _option(config: Any, name: str, default: Any = None) -> Any:
         return default
 
 
+def _ini(config: Any, name: str, default: Any = None) -> Any:
+    """Read an ini value from a config object, tolerating minimal test doubles."""
+    getini = getattr(config, "getini", None)
+    if getini is None:
+        return default
+    try:
+        return getini(name)
+    except (KeyError, ValueError):
+        return default
+
+
+def _report_path(config: Any) -> str:
+    """Resolve the JSON report path, preferring the CLI option over the ini."""
+    path = _option(config, "--rlsparity-report")
+    if not path:
+        path = _ini(config, "rlsparity_report", "")
+    return path or ""
+
+
 def pytest_sessionstart(session: pytest.Session) -> None:
     FINDINGS.clear()
     ERRORS.clear()
@@ -375,11 +405,13 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     config = getattr(session, "config", None)
-    path = _option(config, "--rlsparity-report")
+    path = _report_path(config)
     if path:
         write_report(path, build_report(RECORDS, MISSING_GRANTS))
 
-    fail_on_stricter = _option(config, "--rlsparity-fail-on-stricter", False)
+    fail_on_stricter = _option(config, "--rlsparity-fail-on-stricter", False) or _ini(
+        config, "rlsparity_fail_on_stricter", False
+    )
     current = getattr(session, "exitstatus", exitstatus)
     if (
         fail_on_stricter
@@ -405,13 +437,7 @@ def pytest_terminal_summary(terminalreporter: Any) -> None:
     option = getattr(config, "option", None)
     verbose = getattr(option, "verbose", 0) or 0
     all_cases = bool(_option(config, "--rlsparity-all", False))
-    ini_all = False
-    getini = getattr(config, "getini", None)
-    if getini is not None:
-        try:
-            ini_all = bool(getini("rlsparity_all"))
-        except (KeyError, ValueError):
-            ini_all = False
+    ini_all = bool(_ini(config, "rlsparity_all", False))
     for line in summary_table(RECORDS, include_ok=verbose >= 1 or all_cases or ini_all):
         terminalreporter.write_line(line)
     for finding in FINDINGS:
@@ -419,6 +445,9 @@ def pytest_terminal_summary(terminalreporter: Any) -> None:
             terminalreporter.write_line(finding.message)
     for case, error in ERRORS:
         terminalreporter.write_line(_error_message(case, error))
+    path = _report_path(config)
+    if path:
+        terminalreporter.write_line(f"JSON report written to {path}")
 
 
 @pytest.fixture
