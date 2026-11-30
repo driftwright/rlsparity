@@ -406,8 +406,9 @@ def test_summary_table_truncates_long_cells():
 
 
 class Reporter:
-    def __init__(self):
+    def __init__(self, config=None):
         self.lines = []
+        self.config = config
 
     def write_sep(self, sep, title):
         self.lines.append(title)
@@ -416,11 +417,11 @@ class Reporter:
         self.lines.append(line)
 
 
-def summary_lines(*findings):
+def summary_lines(*findings, config=None):
     FINDINGS.extend(findings)
     RECORDS.extend(findings)
     try:
-        reporter = Reporter()
+        reporter = Reporter(config)
         pytest_terminal_summary(reporter)
         return reporter.lines
     finally:
@@ -444,6 +445,27 @@ def test_summary_prints_the_table_after_the_count_line():
 def test_summary_prints_no_table_for_only_ok_records():
     lines = summary_lines(compare(True, True, url="/ok/"))
     assert lines == ["rlsparity", "1 cases checked: 0 gap, 0 stricter, 1 ok, 0 errored"]
+
+
+def test_summary_omits_ok_rows_from_a_mixed_run_without_verbose_or_flag():
+    lines = summary_lines(
+        compare(True, False, url="/gap/", principal="bob", method="GET", pk=1),
+        compare(True, True, url="/ok/", principal="bob", method="GET", pk=2),
+    )
+
+    assert any(line.startswith("GAP") for line in lines[2:])
+    assert not any(line.startswith("OK") for line in lines[2:])
+
+
+def test_summary_includes_ok_rows_with_rlsparity_all():
+    config = SimpleNamespace(
+        option=SimpleNamespace(verbose=0),
+        getoption=lambda name: name == "--rlsparity-all",
+    )
+
+    lines = summary_lines(compare(True, True, url="/ok/"), config=config)
+
+    assert any(line.startswith("OK") for line in lines[2:])
 
 
 def test_order_grants_deduplicates_and_sorts():

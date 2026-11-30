@@ -332,6 +332,15 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         metavar="PATH",
         help="write a JSON report of the RLS parity run to PATH",
     )
+    parser.addoption(
+        "--rlsparity-all",
+        action="store_true",
+        default=False,
+        help=(
+            "include OK cases in the end-of-run summary table; "
+            "running pytest with -v also includes them"
+        ),
+    )
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
@@ -360,9 +369,17 @@ def pytest_terminal_summary(terminalreporter: Any) -> None:
     terminalreporter.write_line(
         f"{total} cases checked: {gaps} gap, {stricter} stricter, {ok} ok, {len(ERRORS)} errored"
     )
-    option = getattr(getattr(terminalreporter, "config", None), "option", None)
+    config = getattr(terminalreporter, "config", None)
+    option = getattr(config, "option", None)
     verbose = getattr(option, "verbose", 0) or 0
-    for line in summary_table(RECORDS, include_ok=verbose >= 1):
+    getoption = getattr(config, "getoption", None)
+    all_cases = False
+    if getoption is not None:
+        try:
+            all_cases = bool(getoption("--rlsparity-all"))
+        except (KeyError, ValueError):
+            all_cases = False
+    for line in summary_table(RECORDS, include_ok=verbose >= 1 or all_cases):
         terminalreporter.write_line(line)
     for finding in FINDINGS:
         if finding.verdict == STRICTER:
