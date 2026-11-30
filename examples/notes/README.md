@@ -56,15 +56,16 @@ example's default. When the database has another name, set only
 export RLSPARITY_DB_NAME=your_database_name
 ```
 
-For a password-authenticated server, such as a local `postgres` role or the
-Compose database, set all five variables instead:
+For a password-authenticated server, such as a local `postgres` role, set all
+five variables instead. A typical local server listens on 127.0.0.1:5432; the
+Compose database from the section above uses 54321:
 
 ```bash
 export RLSPARITY_DB_NAME=rlsparity_test
 export RLSPARITY_DB_USER=postgres
 export RLSPARITY_DB_PASSWORD=postgres
 export RLSPARITY_DB_HOST=127.0.0.1
-export RLSPARITY_DB_PORT=54321
+export RLSPARITY_DB_PORT=5432
 ```
 
 The test run creates and drops `test_rlsparity_test`. If you prefer the

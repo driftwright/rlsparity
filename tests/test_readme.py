@@ -5,6 +5,9 @@ from pathlib import Path
 import yaml
 
 README = Path(__file__).resolve().parent.parent / "README.md"
+EXAMPLE_README = (
+    Path(__file__).resolve().parent.parent / "examples" / "notes" / "README.md"
+)
 
 
 def blocks(language):
@@ -70,3 +73,19 @@ def test_readme_quickstart_shows_the_real_notes_example_summary():
 
     assert "examples/notes/compose.yaml" in text
     assert "54321" in text
+
+
+def test_example_existing_server_password_block_uses_the_local_port():
+    text = EXAMPLE_README.read_text(encoding="utf-8")
+    section = text.split("### Use an existing server", 1)[1].split("\n### ", 1)[0]
+    password_blocks = [
+        block
+        for block in re.findall(r"```bash\n(.*?)```", section, re.DOTALL)
+        if "RLSPARITY_DB_PASSWORD" in block
+    ]
+
+    assert len(password_blocks) == 1
+    assert "RLSPARITY_DB_PORT=5432\n" in password_blocks[0]
+    assert "54321" not in password_blocks[0]
+    assert "Compose database" in section
+    assert "54321" in section
