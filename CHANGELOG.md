@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `rlsparity.discover` now treats `<path:...>` converters as matching one or
+  more path segments in unused-candidate checks, while other converters still
+  match one segment.
 - The opt-in unused-candidate terminal report now shows each candidate's
   dotted view path after its kind, route and name.
 - `rlsparity.discover` now strips the anchors on joined `re_path()` / router

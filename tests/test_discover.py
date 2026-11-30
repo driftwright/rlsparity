@@ -456,6 +456,54 @@ def test_unused_paths_applies_default_and_extra_ignores():
     assert [c.route for c in unused_paths(patterns, [], ignore=("/internal/",))] == ["/notes/"]
 
 
+def test_path_converter_matches_one_or_more_segments():
+    patterns = [path("files/<path:rest>/", _view, name="file")]
+
+    assert [candidate.route for candidate in discover_paths(patterns)] == ["/files/<path:rest>/"]
+    assert unused_paths(patterns, ["/files/a/b/c/"]) == ()
+    assert unused_paths(patterns, ["/files/a/b/c/?download=1"]) == ()
+
+
+def test_path_converter_does_not_widen_other_converters():
+    patterns = [path("notes/<int:pk>/", _view, name="note-detail")]
+
+    assert [candidate.route for candidate in unused_paths(patterns, ["/notes/1/2/"])] == [
+        "/notes/<int:pk>/"
+    ]
+    assert unused_paths(patterns, ["/notes/3/"]) == ()
+
+
+def test_path_converter_keeps_a_later_literal():
+    patterns = [path("files/<path:rest>/edit/", _view, name="file-edit")]
+
+    assert unused_paths(patterns, ["/files/a/b/edit/"]) == ()
+    assert [candidate.route for candidate in unused_paths(patterns, ["/files/a/b/"])] == [
+        "/files/<path:rest>/edit/"
+    ]
+
+
+def test_bare_path_converter_matches_one_segment_like_str():
+    patterns = [path("files/<path>/", _view, name="file")]
+
+    assert [candidate.route for candidate in unused_paths(patterns, ["/files/a/b/"])] == [
+        "/files/<path>/"
+    ]
+    assert unused_paths(patterns, ["/files/a/"]) == ()
+
+
+def test_path_converter_keeps_default_static_ignores():
+    patterns = [path("static/<path:path>", _view, name="static")]
+
+    assert unused_paths(patterns, []) == ()
+
+
+def test_i18n_locale_prefix_covers_path_converter_candidates():
+    with _i18n_settings():
+        patterns = i18n_patterns(path("files/<path:rest>/", _view, name="file"))
+
+        assert unused_paths(patterns, ["/en/files/a/b/c/"]) == ()
+
+
 def _config(options=None, ini=None):
     opts, cfg = options or {}, ini or {}
     return SimpleNamespace(
