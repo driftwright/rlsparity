@@ -733,6 +733,12 @@ reads.
 lists so a leak on a later page is still a GAP. Core never imports
 `rest_framework`.
 
+For a complete project you can run locally, see
+[`examples/drf`](examples/drf/README.md). It has two tenants, a leaky and a
+correct viewset, paginated list checks and write checks. Start PostgreSQL with
+`examples/drf/compose.yaml`, or use an existing server; the example README has
+the commands.
+
 #### Set up
 
 1. Install the extra. It needs `djangorestframework>=3.14`. DRF 3.17 and later

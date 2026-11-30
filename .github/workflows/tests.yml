@@ -181,6 +181,46 @@ jobs:
           python -m pytest -v 2>&1 | tee pytest.log
           grep -F "12 cases checked: 4 gap, 0 stricter, 8 ok, 0 errored" pytest.log
 
+  example-drf-compose:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install the package and pytest-django
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[drf]" pytest-django
+
+      - name: Run the DRF example Compose Quickstart
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker compose -f examples/drf/compose.yaml up -d --wait
+          export RLSPARITY_DB_NAME=rlsparity_test
+          export RLSPARITY_DB_USER=postgres
+          export RLSPARITY_DB_PASSWORD=postgres
+          export RLSPARITY_DB_HOST=127.0.0.1
+          export RLSPARITY_DB_PORT=54321
+          cd examples/drf
+          python -m pytest -v 2>&1 | tee pytest.log
+          grep -F "9 cases checked: 4 gap, 0 stricter, 5 ok, 0 errored" pytest.log
+
+  example-drf-reusable:
+    uses: ./.github/workflows/rlsparity.yml
+    with:
+      install: pip install -e ".[drf]" pytest-django
+      working-directory: examples/drf
+      postgres-db: rlsparity_test
+      pytest-args: -q
+
   example-reusable:
     uses: ./.github/workflows/rlsparity.yml
     with:
