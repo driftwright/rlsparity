@@ -10,11 +10,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from django.urls import get_resolver
-from django.urls.resolvers import RegexPattern, RoutePattern, URLPattern, URLResolver
+from django.urls.resolvers import RegexPattern, URLPattern, URLResolver
 
 _LIST_SUFFIXES = ("-list", "_list")
 _DETAIL_SUFFIXES = ("-detail", "_detail")
 _CONVERTER = re.compile(r"<[^>]+>")
+_NAMED_GROUP = re.compile(r"\(\?P<([^>]+)>[^)]*\)")
 
 DEFAULT_UNUSED_IGNORES: tuple[str, ...] = (
     "/admin/",
@@ -97,16 +98,28 @@ def _walk(
         if isinstance(entry, URLResolver):
             namespace = entry.namespace
             child_namespaces = namespaces + (namespace,) if namespace else namespaces
-            yield from _walk(entry, prefix + str(entry.pattern), child_namespaces)
+            yield from _walk(
+                entry, prefix + _normalise_piece(str(entry.pattern)), child_namespaces
+            )
         elif isinstance(entry, URLPattern):
-            route = _normalise_route(prefix + str(entry.pattern))
+            route = _normalise_route(prefix + _normalise_piece(str(entry.pattern)))
             name = _join_name(namespaces, entry.name)
             yield PathCandidate(
                 route=route,
                 name=name,
-                kind=_classify(entry, route, name),
+                kind=_classify(route, name),
                 view=entry.lookup_str,
             )
+
+
+def _normalise_piece(pattern: str) -> str:
+    """Rewrite DRF-style named groups and drop the anchors Django adds."""
+    pattern = _NAMED_GROUP.sub(r"<\1>", pattern)
+    if pattern.startswith("^"):
+        pattern = pattern[1:]
+    if pattern.endswith("$"):
+        pattern = pattern[:-1]
+    return pattern
 
 
 def _normalise_route(route: str) -> str:
@@ -122,15 +135,13 @@ def _join_name(namespaces: tuple[str, ...], name: str | None) -> str | None:
     return ":".join((*namespaces, name))
 
 
-def _classify(pattern: URLPattern, route: str, name: str | None) -> str:
+def _classify(route: str, name: str | None) -> str:
     """Apply the documented name-suffix and path-shape rules, in order."""
     suffix = name.rsplit(":", 1)[-1] if name else ""
     if suffix.endswith(_LIST_SUFFIXES):
         return "list"
     if suffix.endswith(_DETAIL_SUFFIXES):
         return "detail"
-    if not isinstance(pattern.pattern, RoutePattern):
-        return "other"
     final_segment = route.strip("/").rsplit("/", 1)[-1]
     if final_segment.startswith("<") and final_segment.endswith(">"):
         return "detail"
