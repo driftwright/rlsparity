@@ -80,6 +80,7 @@ def test_readme_report_example_is_a_version_one_report():
 
     assert report["version"] == 1
     assert set(report) == {"version", "summary", "cases", "mismatches", "missing_grants"}
+    assert {case["model"] for case in report["cases"]} == {"api.Note"}
 
 
 def test_readme_quickstart_shows_the_real_notes_example_summary():
