@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The README JSON report sample now comes from a real run of `examples/drf`.
 - The README GAP samples now point at `examples/notes` and `examples/drf`, with
   real messages and model labels from a fresh `--create-db` run.
+- The README reusable workflow section shows a complete caller workflow and
+  documents its report location, inputs and DRF install example.
 
 ## [0.3.0] - 2026-11-30
 

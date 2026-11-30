@@ -1204,11 +1204,18 @@ connection role so `ensure_roles` can create the two parity roles. Set
 
 ##### Reusable workflow
 
-Projects that only want to call this repository can use
+Projects that only want to call this repository can save the workflow below as
 `.github/workflows/rlsparity.yml`. It starts Postgres, runs the shell command in
 `install`, runs pytest, and uploads the JSON report.
 
 ```yaml
+name: rlsparity
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
 jobs:
   parity:
     uses: driftwright/rlsparity/.github/workflows/rlsparity.yml@main
@@ -1218,10 +1225,17 @@ jobs:
 
 Django settings should read `RLSPARITY_DB_NAME`, `RLSPARITY_DB_USER`,
 `RLSPARITY_DB_PASSWORD`, `RLSPARITY_DB_HOST` and `RLSPARITY_DB_PORT`, or map
-those to the project's own names. Pass `working-directory`, `pytest-args`,
-`report-path`, `postgres-image`, `postgres-db`, `postgres-user`,
-`postgres-password`, `python-version` or `django-settings-module` to adjust the
-defaults. Pin `@main` until a later release tag contains the workflow file.
+those to the project's own names. The workflow passes
+`--rlsparity-report` at the repository root (default `rlsparity-report.json`) and
+uploads that file even when the tests fail.
+
+Useful inputs are `working-directory`, `pytest-args`, `report-path`,
+`python-version`, `django-settings-module`, and the `postgres-*` inputs
+(`postgres-image`, `postgres-db`, `postgres-user`, `postgres-password`). A project
+that uses the DRF extra can pass
+`install: pip install -r requirements.txt "rlsparity[drf]" pytest-django`. Pin
+`@main` until a later release tag contains the workflow file. This repository
+calls the same workflow for `examples/notes` and `examples/drf`.
 
 ### GAP and STRICTER
 
