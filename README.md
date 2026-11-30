@@ -630,6 +630,47 @@ This is the leaky `api.Note` list in [`examples/drf`](examples/drf/README.md),
 checked without `next_url`, so page 1 omits alice's third note. Ids can differ on
 a reused database; run with `--create-db` to see the same id.
 
+### Candidates from a URL conf
+
+`rlsparity.discover` is an opt-in helper for listing the patterns a Django URL
+conf already knows. Import it from your tests:
+
+```python
+from rlsparity.discover import discover_paths
+
+for candidate in discover_paths("myproject.urls"):
+    print(candidate.route, candidate.name, candidate.kind)
+```
+
+Each candidate has the pattern `route` (converters such as `<int:pk>` kept), the
+namespaced `name` (or `None`), and a rough `kind`: `list`, `detail` or `other`.
+The caller still supplies the principal, model and pk, and still constructs the
+case. Build a detail case with `reverse`:
+
+```python
+from django.urls import reverse
+from notes.models import Note
+from rlsparity import Case, Principal
+
+candidate = next(
+    c for c in discover_paths("myproject.urls")
+    if c.name == "notes:note-detail"
+)
+case = Case(
+    principal=Principal(bob, label="bob"),
+    url=reverse(candidate.name, args=[note.pk]),
+    model=Note,
+    pk=note.pk,
+)
+```
+
+It does not register cases, does not request any URL, and is not run by the
+pytest plugin unless the test imports it. Version 1 covers `path()` and nested
+`include()` (including namespaces). `re_path()` patterns are listed, but `kind`
+may be `"other"` unless the name suffix is `-list` or `-detail`. It does not
+infer models, methods or concrete object URLs, does not walk the Django admin
+specially, and does not expand locale prefixes or custom converter behaviour.
+
 ### Search and filter views
 
 A search or list view that filters more strictly than the policy (a text query,
@@ -1285,7 +1326,8 @@ the same effect. STRICTER is reported and does not fail the run unless you pass
   this is a hard error, not a supported mode. The check looks at the policy
   expression itself, not at functions the policy calls.
 - Only explicitly declared cases are checked. It proves nothing about cases you
-  do not declare.
+  do not declare. `discover_paths` can list URL patterns from a conf but does not
+  register or run them.
 - PostgreSQL, Django >= 4.2 and pytest are required. CI tests Python 3.10–3.13
   with Django 4.2, 5.2 and 6.1; Django 6.1 needs Python 3.12 or later.
 
