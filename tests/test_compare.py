@@ -142,6 +142,8 @@ def test_gap_message_names_ids_and_lists_omitted():
     assert message.splitlines()[0] == "GAP  GET /notes/leaky/  as bob"
     for part in ("GAP", "200", "model note", "leaked ids [3]", "omitted ids [2]"):
         assert part in message
+    assert "later page" not in message
+    assert "next_url" not in message
 
 
 def test_stricter_message_names_omitted_ids():
@@ -154,6 +156,20 @@ def test_stricter_message_names_omitted_ids():
     assert message.splitlines()[0] == "STRICTER  GET /notes/  as bob"
     for part in ("STRICTER", "200", "omitted ids [2]"):
         assert part in message
+    hint = "; those ids may be on a later page; pass next_url to check them"
+    assert hint in message
+
+
+def test_stricter_message_omits_the_hint_when_next_url_was_passed():
+    finding = compare_ids(
+        [1], [1, 2], url="/notes/", follows_next=True, method="GET", principal="bob",
+        view_status=200, model="note",
+    )  # fmt: skip
+
+    message = finding.message
+    assert "omitted ids [2]" in message
+    assert "later page" not in message
+    assert "next_url" not in message
 
 
 def test_ok_message_is_empty():

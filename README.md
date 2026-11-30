@@ -623,7 +623,7 @@ does not fail:
 
 ```
 STRICTER  GET /api/notes-leaky/  as alice
-          view returned 200 with RLS bypassed; policy allows omitted ids [7] to alice under RLS
+          view returned 200 with RLS bypassed; policy allows omitted ids [7] to alice under RLS; those ids may be on a later page; pass next_url to check them
 ```
 
 This is the leaky `api.Note` list in [`examples/drf`](examples/drf/README.md),
@@ -850,7 +850,7 @@ the paginator hides rows the policy allows, so the leak on page 2 is missed:
 
 ```
 STRICTER  GET /api/notes-leaky/  as alice
-          view returned 200 with RLS bypassed; policy allows omitted ids [7] to alice under RLS
+          view returned 200 with RLS bypassed; policy allows omitted ids [7] to alice under RLS; those ids may be on a later page; pass next_url to check them
 ```
 
 #### Hyperlinked serializers
@@ -963,7 +963,7 @@ differ on a reused database; `--create-db` is how to see the same ids.
       "principal": "alice",
       "model": "api.Note",
       "view_status": 200,
-      "message": "STRICTER  GET /api/notes-leaky/  as alice\n          view returned 200 with RLS bypassed; policy allows omitted ids [7] to alice under RLS",
+      "message": "STRICTER  GET /api/notes-leaky/  as alice\n          view returned 200 with RLS bypassed; policy allows omitted ids [7] to alice under RLS; those ids may be on a later page; pass next_url to check them",
       "view_ids": [
         5,
         6
@@ -1105,7 +1105,7 @@ differ on a reused database; `--create-db` is how to see the same ids.
     {
       "index": 1,
       "verdict": "STRICTER",
-      "message": "STRICTER  GET /api/notes-leaky/  as alice\n          view returned 200 with RLS bypassed; policy allows omitted ids [7] to alice under RLS"
+      "message": "STRICTER  GET /api/notes-leaky/  as alice\n          view returned 200 with RLS bypassed; policy allows omitted ids [7] to alice under RLS; those ids may be on a later page; pass next_url to check them"
     },
     {
       "index": 3,

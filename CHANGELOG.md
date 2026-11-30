@@ -27,7 +27,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   paginated list checks, writes and a leaky versus a correct viewset. It also
   shows a STRICTER paginated list check without `next_url`.
 
+### Changed
+
+- STRICTER list messages now hint that omitted ids may be on a later page when
+  no `next_url` callback was passed.
+
 ### Documentation
+
+- Updated the `examples/drf` STRICTER samples for the new list hint and fixed
+  the CI matrix Django versions in `DESIGN.md`.
 
 - The Quickstart and the notes example document Windows PowerShell setup,
   including activation and `$env:` connection variables for Compose.

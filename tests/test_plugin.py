@@ -244,8 +244,8 @@ def case(principal, url, pk):
     return Case(principal=principal, url=url, model=NoteModel, pk=pk)
 
 
-def list_case(principal, url, ids="results.*.id"):
-    return ListCase(principal=principal, url=url, model=NoteModel, ids=ids)
+def list_case(principal, url, ids="results.*.id", next_url=None):
+    return ListCase(principal=principal, url=url, model=NoteModel, ids=ids, next_url=next_url)
 
 
 def write_case(principal, url, *, pk=None, values=None, method="POST", data=None):
@@ -513,6 +513,20 @@ def test_denied_list_is_stricter_and_not_a_failure(setup):
     assert finding.is_failure is False
     assert finding.view_ids == []
     assert finding.omitted == [2]
+    assert "later page; pass next_url to check them" in finding.message
+
+
+def test_stricter_list_with_next_url_omits_the_page_hint(setup):
+    finding = setup.make(context=set_user_id).check(
+        list_case(
+            Principal(setup.bob, label="bob"), "/list/denied/", next_url=lambda response: None
+        )
+    )
+
+    assert finding.verdict == "STRICTER"
+    assert finding.omitted == [2]
+    assert "later page" not in finding.message
+    assert "next_url" not in finding.message
 
 
 def test_denied_list_is_ok_when_the_policy_hides_everything(setup):
