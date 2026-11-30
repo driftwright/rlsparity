@@ -22,7 +22,29 @@ def test_leaky_list_leaks_the_other_tenant_on_page_two(drf_example, checked):
 
     finding = info.value.findings[0]
     assert finding.verdict == "GAP"
+    assert finding.view_ids == [
+        drf_example.alice_note.pk,
+        drf_example.alice_second.pk,
+        drf_example.alice_third.pk,
+        drf_example.bob_note.pk,
+    ]
     assert finding.leaked == [drf_example.bob_note.pk]
+
+
+def test_leaky_list_without_next_url_is_stricter_on_page_one(drf_example, checked):
+    finding = checked.check(
+        ListCase(
+            principal=Principal(drf_example.alice, label="alice"),
+            url="/api/notes-leaky/",
+            model=Note,
+            ids=drf_ids(),
+        )
+    )
+
+    assert finding.verdict == "STRICTER"
+    assert finding.is_failure is False
+    assert finding.leaked == []
+    assert finding.omitted == [drf_example.alice_third.pk]
 
 
 def test_correct_list_matches_the_policy(drf_example, checked):
@@ -37,7 +59,11 @@ def test_correct_list_matches_the_policy(drf_example, checked):
     )
 
     assert finding.verdict == "OK"
-    assert finding.view_ids == [drf_example.alice_note.pk, drf_example.alice_second.pk]
+    assert finding.view_ids == [
+        drf_example.alice_note.pk,
+        drf_example.alice_second.pk,
+        drf_example.alice_third.pk,
+    ]
 
 
 def test_leaky_detail_of_another_tenants_note_is_a_gap(drf_example, checked):

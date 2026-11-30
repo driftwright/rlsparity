@@ -8,8 +8,10 @@ tenant in the `app.tenant_id` session setting.
 Two viewsets serve notes. The correct one filters by the request user's tenant
 and assigns that tenant and author on create. The leaky one does neither: it
 returns and writes every row, relying on RLS that the check bypasses. Alice has
-two notes and bob has one, so the leaky list leaks bob's id on page two after
-`drf_next_url` follows the pagination link.
+three notes and bob has one, so the leaky list leaks bob's id on page two after
+`drf_next_url` follows the pagination link. Without `next_url` the check reads
+page 1 only: it hides alice's third note, reports STRICTER and misses bob's
+leaked row on page 2.
 
 ## Run it
 
@@ -108,25 +110,31 @@ python -m pytest -v
 The run ends with:
 
 ```
-9 cases checked: 4 gap, 0 stricter, 5 ok, 0 errored
-RESULT  KIND          METHOD  URL                     PRINCIPAL  VIEW           POLICY
-GAP     list          GET     /api/notes-leaky/       alice      3 ids          2 ids
-OK      list          GET     /api/notes-correct/     alice      2 ids          2 ids
-GAP     detail        GET     /api/notes-leaky/9/     alice      allowed (200)  hidden
-OK      detail        GET     /api/notes-correct/12/  alice      denied (404)   hidden
-OK      detail        GET     /api/notes-correct/10/  alice      allowed (200)  visible
-GAP     write:update  PATCH   /api/notes-leaky/15/    alice      allowed (200)  denied
-OK      write:update  PATCH   /api/notes-correct/16/  alice      allowed (200)  allowed
-GAP     write:insert  POST    /api/notes-leaky/       bob        allowed (201)  denied
-OK      write:insert  POST    /api/notes-correct/     bob        allowed (201)  allowed
-8 passed in 0.55s
+10 cases checked: 4 gap, 1 stricter, 5 ok, 0 errored
+RESULT    KIND          METHOD  URL                     PRINCIPAL  VIEW           POLICY
+GAP       list          GET     /api/notes-leaky/       alice      4 ids          3 ids
+STRICTER  list          GET     /api/notes-leaky/       alice      2 ids          3 ids
+OK        list          GET     /api/notes-correct/     alice      3 ids          3 ids
+GAP       detail        GET     /api/notes-leaky/16/    alice      allowed (200)  hidden
+OK        detail        GET     /api/notes-correct/20/  alice      denied (404)   hidden
+OK        detail        GET     /api/notes-correct/17/  alice      allowed (200)  visible
+GAP       write:update  PATCH   /api/notes-leaky/24/    alice      allowed (200)  denied
+OK        write:update  PATCH   /api/notes-correct/25/  alice      allowed (200)  allowed
+GAP       write:insert  POST    /api/notes-leaky/       bob        allowed (201)  denied
+OK        write:insert  POST    /api/notes-correct/     bob        allowed (201)  allowed
+STRICTER  GET /api/notes-leaky/  as alice
+          view returned 200 with RLS bypassed; policy allows omitted ids [7] to alice under RLS
+9 passed in 0.79s
 ```
 
-The list checks follow DRF pagination, so the leaky list is a GAP only because
-alice's second page includes bob's note. The write checks cover both a rejected
-row and an accepted row. Four cases are GAP because the leaky viewset serves or
-writes a forbidden row; the tests assert `ParityFailure` for those cases, so the
-suite itself passes.
+The list checks follow DRF pagination. With `drf_next_url`, the leaky list is a
+GAP because page 2 includes bob's note; it has four view ids and three visible
+ids. The same list without `next_url` reads page 1 only, where alice's third
+note is hidden, so it reports STRICTER and does not fail; bob's leaked row on
+page 2 is missed. The correct list returns all three of alice's notes. The write
+checks cover both a rejected row and an accepted row. Four cases are GAP because
+the leaky viewset serves or writes a forbidden row; the tests assert
+`ParityFailure` for those cases, so the suite itself passes.
 
 Note ids can differ between runs and on a reused test database, because the
 sequence is not rolled back with each test. To force a fresh database and see

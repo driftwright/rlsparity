@@ -55,6 +55,7 @@ def drf_example(settings, db, committed_roles):
     bravo.members.add(bob)
     alice_note = Note.objects.create(tenant=acme, author=alice, title="Acme plan")
     alice_second = Note.objects.create(tenant=acme, author=alice, title="Acme review")
+    alice_third = Note.objects.create(tenant=acme, author=alice, title="Acme retro")
     bob_note = Note.objects.create(tenant=bravo, author=bob, title="Bravo plan")
 
     return SimpleNamespace(
@@ -64,6 +65,7 @@ def drf_example(settings, db, committed_roles):
         bob=bob,
         alice_note=alice_note,
         alice_second=alice_second,
+        alice_third=alice_third,
         bob_note=bob_note,
     )
 

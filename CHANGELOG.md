@@ -20,7 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PyPI classifiers list the tested Python versions (3.10–3.13) and Django
   versions (4.2, 5.2 and 6.1).
 - A runnable Django REST framework example under `examples/drf/` covers
-  paginated list checks, writes and a leaky versus a correct viewset.
+  paginated list checks, writes and a leaky versus a correct viewset. It also
+  shows a STRICTER paginated list check without `next_url`.
 
 ### Documentation
 
