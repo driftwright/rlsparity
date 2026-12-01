@@ -804,8 +804,8 @@ see the [DRF example README](examples/drf/README.md) for the command and output.
 
 Writes are opt-in through `writes`: each entry declares `method`, `values`,
 `data` and optionally `operation`, and adds a `WriteCase` after any read case
-for that candidate. Unmapped or incomplete candidates are skipped, and their
-reasons are added to `skipped` when you pass it.
+for that candidate. Unmapped or incomplete candidates are skipped. Incomplete
+construction is also recorded in `skipped` when you pass it.
 
 Opt in to an end-of-run list of candidates that no checked case used with
 `pytest --rlsparity-unused=myproject.urls`, or set

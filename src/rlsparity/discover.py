@@ -375,10 +375,10 @@ def cases_from_paths(
     An explicit ``models`` entry always wins. With ``infer_models=True``, a
     candidate without one is resolved from the view class's ``model`` or
     ``queryset.model`` attribute, without instantiating the view. Failed
-    inference is skipped; pass ``skipped`` to collect one reason per candidate.
-    ``skipped`` also collects incomplete-construction reasons: a candidate with a
-    model but no usable ``ids`` or ``pks``, a route that cannot be formatted, or
-    a ``writes`` spec that produces no ``WriteCase``.
+    inference is skipped. Pass ``skipped`` to collect failed-inference and
+    incomplete-construction reasons: a candidate with a model but no usable
+    ``ids`` or ``pks``, a route that cannot be formatted, or a ``writes`` spec
+    that produces no ``WriteCase``.
 
     ``next_url`` is attached to each built ``ListCase`` so paginated lists can
     follow later pages; you still pass the list to ``check_all``.
