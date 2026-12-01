@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The DRF example has a short `path_cases` run that builds cases with
   `infer_models=True`.
+- `cases_from_paths` accepts an optional `next_url` and attaches it to each
+  `ListCase`.
 
 ## [0.5.0] - 2026-12-01
 

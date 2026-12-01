@@ -123,7 +123,7 @@ write_case = WriteCase(
 )
 ```
 
-`cases_from_paths` can build `Case`, `ListCase` and `WriteCase` from a URL conf. Pass a `writes` mapping to get write cases, and `infer_models=True` to take an unmapped model from the view class; you still hand the list to `check_all`.
+`cases_from_paths` can build `Case`, `ListCase` and `WriteCase` from a URL conf. Pass a `writes` mapping to get write cases, `infer_models=True` to take an unmapped model from the view class, and `next_url=` to attach it to each list case; you still hand the list to `check_all`.
 
 ```python
 finding = rlsparity.check(case)        # one case; raises ParityFailure on a GAP
