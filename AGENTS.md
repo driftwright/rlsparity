@@ -123,6 +123,8 @@ write_case = WriteCase(
 )
 ```
 
+`cases_from_paths` can build `Case`, `ListCase` and `WriteCase` from a URL conf. Pass a `writes` mapping to get write cases; you still hand the list to `check_all`.
+
 ```python
 finding = rlsparity.check(case)        # one case; raises ParityFailure on a GAP
 findings = rlsparity.check_all(cases)  # many cases; raises once at the end

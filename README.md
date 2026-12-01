@@ -1,6 +1,6 @@
 # rlsparity
 
-> **Status: early alpha (0.3.3).** The library works and is on
+> **Status: early alpha (0.4.0).** The library works and is on
 > [PyPI](https://pypi.org/project/rlsparity/), but this is not a 1.0: the API may
 > still change. See
 > [CHANGELOG.md](CHANGELOG.md) for release notes.
@@ -176,7 +176,7 @@ def test_own_note_matches_the_policy(rlsparity, rls_roles, bob, note_of_bob):
 
 `discover_paths` lists URL-conf candidates without registering cases.
 `cases_from_paths` turns them into `Case` / `ListCase` objects once you supply
-the principals, models and pks or ids, or `WriteCase` with `writes`; you still pass the list.
+the principals, models and pks or ids, and into `WriteCase` when you also supply `writes`; you still pass the list to `check_all`.
 See [Candidates from a URL conf](#candidates-from-a-url-conf).
 
 4. **See what's left.** Run the tests with the unused-candidate report:
