@@ -176,7 +176,7 @@ def test_own_note_matches_the_policy(rlsparity, rls_roles, bob, note_of_bob):
 
 `discover_paths` lists URL-conf candidates without registering cases.
 `cases_from_paths` turns them into `Case` / `ListCase` objects once you supply
-the principals, models and pks or ids; you still pass the list to `check_all`.
+the principals, models and pks or ids, or `WriteCase` with `writes`; you still pass the list.
 See [Candidates from a URL conf](#candidates-from-a-url-conf).
 
 4. **See what's left.** Run the tests with the unused-candidate report:
@@ -781,12 +781,14 @@ cases = cases_from_paths(
     models={"notes:note-detail": Note, "notes:note-list": Note},
     pks=[alice_note.pk, bob_note.pk],
     ids="results.*.id",
+    writes={"notes:note-list": {"values": {"title": "x"}, "data": {"title": "x"}}},
 )
 findings = rlsparity.check_all(cases)
 ```
 
-Unmapped or incomplete candidates are skipped; `WriteCase` is not built.
-Format-suffix and `other` routes are left for hand-written cases.
+Writes are opt-in through `writes`: each entry declares `method`, `values`,
+`data` and optionally `operation`, and adds a `WriteCase` after any read case
+for that candidate. Unmapped or incomplete candidates are skipped.
 
 Opt in to an end-of-run list of candidates that no checked case used with
 `pytest --rlsparity-unused=myproject.urls`, or set

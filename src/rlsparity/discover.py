@@ -2,7 +2,8 @@
 
 Import this from your tests. It only inspects a Django URL conf; it does not
 request URLs and does not register cases. ``cases_from_paths`` builds
-``Case`` / ``ListCase`` objects from a mapping the caller supplies.
+``Case`` / ``ListCase`` objects from a mapping the caller supplies, and
+``WriteCase`` objects when a ``writes`` mapping is also supplied.
 """
 
 import re
@@ -20,7 +21,7 @@ from django.urls.resolvers import (
 )
 
 if TYPE_CHECKING:
-    from rlsparity import Case, ListCase, Principal
+    from rlsparity import Case, ListCase, Principal, WriteCase
 
 _LIST_SUFFIXES = ("-list", "_list")
 _DETAIL_SUFFIXES = ("-detail", "_detail")
@@ -241,6 +242,67 @@ def _lookup(mapping: Mapping[str, Any], candidate: Any) -> Any:
     return _MISSING
 
 
+def _detail_rows(url: str, pks: Iterable[Any]) -> list[tuple[str, Any]] | None:
+    if not _PLACEHOLDER.search(url):
+        return [(url, pk) for pk in pks]
+    try:
+        urls = [url.format(pk=pk) for pk in pks]
+    except (KeyError, IndexError, ValueError):
+        return None
+    if any(_PLACEHOLDER.search(item) for item in urls):
+        return None
+    return list(zip(urls, pks))
+
+
+def _operation(method: Any) -> str | None:
+    return {"POST": "insert", "PUT": "update", "PATCH": "update", "DELETE": "delete"}.get(method)
+
+
+def _write_cases(
+    candidate: PathCandidate,
+    model: Any,
+    principals: list["Principal"],
+    specs: list[Mapping[str, Any]],
+    pks: Mapping[str, Iterable[Any]] | Iterable[Any] | None,
+    pks_for_all: list[Any] | None,
+    url: str,
+) -> list["WriteCase"]:
+    from rlsparity import WriteCase
+
+    cases: list[WriteCase] = []
+    for spec in specs:
+        if not isinstance(spec, Mapping):
+            continue
+        method = spec.get("method", "POST")
+        operation = spec.get("operation")
+        kind = operation if operation in ("insert", "update", "delete") else _operation(method)
+        values = spec.get("values")
+        data = spec.get("data")
+        if kind == "insert":
+            if values is None or _PLACEHOLDER.search(url):
+                continue
+            cases += [
+                WriteCase(p, url, model, None, values, method, data, operation) for p in principals
+            ]
+            continue
+        if kind not in ("update", "delete"):
+            continue
+        if kind == "update" and values is None:
+            continue
+        row_pks = _lookup(pks, candidate) if isinstance(pks, Mapping) else pks_for_all
+        if row_pks is _MISSING or not row_pks:
+            continue
+        rows = _detail_rows(url, row_pks)
+        if rows is None:
+            continue
+        cases += [
+            WriteCase(p, u, model, pk, values, method, data, operation)
+            for p in principals
+            for u, pk in rows
+        ]
+    return cases
+
+
 def cases_from_paths(
     source: Any,
     principals: Iterable["Principal"],
@@ -248,19 +310,28 @@ def cases_from_paths(
     models: Mapping[str, Any],
     pks: Mapping[str, Iterable[Any]] | Iterable[Any] | None = None,
     ids: Mapping[str, Any] | Any = None,
+    writes: Mapping[str, Any] | None = None,
     ignore: Iterable[str] = (),
-) -> list["Case | ListCase"]:
-    """Build Case and ListCase objects from URL-conf candidates.
+) -> list["Case | ListCase | WriteCase"]:
+    """Build Case, ListCase and optional WriteCase objects from URL candidates.
 
     ``source`` is a Django URL conf (dotted path, module, or urlpatterns) or a
     sequence of ``PathCandidate``. It does not request URLs or register tests;
     unmapped or incomplete candidates are skipped.
+
+    ``models``, ``pks`` and ``ids`` describe reads. An optional ``writes``
+    mapping is looked up by candidate name, route, then view. Each value is a
+    dict, or a list of dicts, with ``method``, ``values``, ``data`` and
+    optionally ``operation``; method defaults to ``POST``. Inserts need
+    ``values`` and emit ``pk=None``; updates and deletes reuse ``pks`` and format
+    the route like a detail case.
 
     .. code-block:: python
 
         cases = cases_from_paths(
             "myproject.urls", [Principal(alice, label="alice")],
             models={"notes:note-detail": Note}, pks=[alice_note.pk], ids="results.*.id",
+            writes={"notes:note-list": {"values": {"title": "x"}}},
         )
         findings = rlsparity.check_all(cases)
     """
@@ -279,33 +350,30 @@ def cases_from_paths(
     pks_for_all = None if isinstance(pks, Mapping) or pks is None else list(pks)
     pks = {key: list(value) for key, value in pks.items()} if isinstance(pks, Mapping) else pks
 
-    cases: list[Case | ListCase] = []
+    cases: list[Case | ListCase | WriteCase] = []
     for candidate in candidates:
         fields = (candidate.route, candidate.name or "", candidate.view)
         if any(field.startswith(prefix) for prefix in prefixes for field in fields):
             continue
-        model = _lookup(models, candidate)
-        if model is _MISSING or candidate.kind not in ("list", "detail"):
-            continue
         if ".<format>" in candidate.route:
+            continue
+        model = _lookup(models, candidate)
+        if model is _MISSING:
             continue
         url = _STUB_CONVERTER.sub(_placeholder, candidate.route)
         if candidate.kind == "list":
             ids_value = _lookup(ids, candidate) if isinstance(ids, Mapping) else ids
             if ids_value is not None and ids_value is not _MISSING and not _PLACEHOLDER.search(url):
                 cases += [ListCase(p, url, model, ids_value) for p in principals]
-            continue
-        row_pks = _lookup(pks, candidate) if isinstance(pks, Mapping) else pks_for_all
-        if row_pks is _MISSING or not row_pks:
-            continue
-        if _PLACEHOLDER.search(url):
-            try:
-                urls = [url.format(pk=pk) for pk in row_pks]
-            except (KeyError, IndexError, ValueError):
-                continue
-            if any(_PLACEHOLDER.search(detail_url) for detail_url in urls):
-                continue
-            cases += [Case(p, u, model, pk) for p in principals for u, pk in zip(urls, row_pks)]
-        else:
-            cases += [Case(p, url, model, pk) for p in principals for pk in row_pks]
+        elif candidate.kind == "detail":
+            row_pks = _lookup(pks, candidate) if isinstance(pks, Mapping) else pks_for_all
+            if row_pks is not _MISSING and row_pks:
+                rows = _detail_rows(url, row_pks)
+                if rows is not None:
+                    cases += [Case(p, u, model, pk) for p in principals for u, pk in rows]
+        if writes:
+            spec = _lookup(writes, candidate)
+            if spec is not _MISSING:
+                specs = spec if isinstance(spec, list) else [spec]
+                cases += _write_cases(candidate, model, principals, specs, pks, pks_for_all, url)
     return cases

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `cases_from_paths` accepts an opt-in `writes` mapping and builds `WriteCase` for writes.
+
 ## [0.3.3] - 2026-12-01
 
 ### Added
