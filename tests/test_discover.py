@@ -28,6 +28,69 @@ class _ClassView(View):
         raise AssertionError("discover_paths must not call a view")
 
 
+_StubNote = type("Note", (), {})
+
+
+class _StubModelView(View):
+    model = _StubNote
+
+
+class _StubQueryset:
+    model = _StubNote
+
+
+class _StubQuerysetView(View):
+    queryset = _StubQueryset()
+
+
+class _StubBaseQuerysetView(View):
+    queryset = _StubQueryset()
+
+
+class _StubInheritedQuerysetView(_StubBaseQuerysetView):
+    pass
+
+
+class _StubDjangoLikeMixin(View):
+    model = None
+    queryset = None
+
+
+class _StubDjangoLikeView(_StubDjangoLikeMixin):
+    queryset = _StubQueryset()
+
+
+class _StubPlainView(View):
+    pass
+
+
+class _StubInvalidModelView(View):
+    model = type("Note-2", (), {})
+
+
+class _StubPropertyModelView(View):
+    @property
+    def model(self):
+        raise AssertionError("property model must not be read")
+
+
+class _StubPropertyQuerysetView(View):
+    @property
+    def queryset(self):
+        raise AssertionError("property queryset must not be read")
+
+
+class _StubTracingView(View):
+    model = _StubNote
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        raise AssertionError("view must not be instantiated")
+
+    def get_queryset(self):
+        raise AssertionError("get_queryset must not be called")
+
+
 def _notes():
     return [
         path("notes/", _view, name="note-list"),
@@ -631,6 +694,102 @@ def test_write_stub_without_placeholder_uses_post_and_no_pk():
     assert '    method="POST",' in lines
     assert "    values=...," in lines
     assert "    data=...," in lines
+
+
+def test_unused_stubs_fill_model_from_view_class():
+    patterns = [
+        path("notes/", _StubModelView.as_view(), name="notes:note-list"),
+        path("notes/<int:pk>/", _StubModelView.as_view(), name="notes:note-detail"),
+        path("queryset/", _StubQuerysetView.as_view(), name="notes:queryset-list"),
+        path(
+            "inherited/<int:pk>/",
+            _StubInheritedQuerysetView.as_view(),
+            name="notes:inherited-detail",
+        ),
+        path("django/", _StubDjangoLikeView.as_view(), name="notes:django-list"),
+    ]
+    lines = _summary(_config({"--rlsparity-unused": patterns, "--rlsparity-unused-stubs": True}))
+
+    assert lines.count("    model=Note") == len(patterns)
+    assert "    model=..." not in lines
+
+
+def test_unused_stubs_fill_write_model_and_models_mapping():
+    patterns = [
+        path("notes/<int:pk>/edit/", _StubModelView.as_view(), name="notes:edit"),
+        path(
+            "notes/<int:pk>/archive/",
+            _StubInheritedQuerysetView.as_view(),
+            name="notes:archive",
+        ),
+        path("notes/<int:pk>/plain/", _StubPlainView.as_view(), name="notes:plain"),
+    ]
+    lines = _summary(_config({"--rlsparity-unused": patterns, "--rlsparity-unused-stubs": True}))
+
+    assert lines.count("    model=Note,") == 2
+    assert "    model=...," in lines
+    assert "models={" in lines
+    assert '    "notes:edit": Note,' in lines
+    assert '    "notes:archive": Note,' in lines
+    assert '"notes:plain": Note' not in lines
+    assert lines.index("models={") < lines.index("writes={")
+
+
+def test_unused_stubs_print_a_single_inferred_models_line_before_writes():
+    patterns = [path("notes/<int:pk>/edit/", _StubModelView.as_view(), name="notes:edit")]
+    lines = _summary(_config({"--rlsparity-unused": patterns, "--rlsparity-unused-stubs": True}))
+
+    assert 'models={"notes:edit": Note}' in lines
+    assert lines.index('models={"notes:edit": Note}') == lines.index("writes={") - 1
+
+
+def test_unused_stubs_keep_placeholders_without_an_inferred_model():
+    missing = SimpleNamespace(
+        kind="other",
+        name="notes:missing",
+        route="/notes/<int:pk>/edit/",
+        view="missing.views.Nope",
+    )
+    assert "    model=...," in rlsparity.plugin._stub_lines(missing)
+
+    patterns = [
+        path("function/", _view, name="function-list"),
+        path("plain/", _StubPlainView.as_view(), name="plain-list"),
+        path("invalid/", _StubInvalidModelView.as_view(), name="invalid-list"),
+        path("model-property/", _StubPropertyModelView.as_view(), name="model-property-list"),
+        path(
+            "queryset-property/",
+            _StubPropertyQuerysetView.as_view(),
+            name="queryset-property-list",
+        ),
+        path("notes/<int:pk>/missing/", _view, name="notes:missing-edit"),
+    ]
+    lines = _summary(_config({"--rlsparity-unused": patterns, "--rlsparity-unused-stubs": True}))
+
+    assert lines.count("    model=...") == 5
+    assert "    model=...," in lines
+    assert not any(line.startswith("models=") for line in lines)
+    assert "# writes= mapping for cases_from_paths" in lines
+    assert not any(line.startswith("models=") for line in rlsparity.plugin._writes_lines([missing]))
+
+
+def test_unused_stub_model_inference_does_not_instantiate_or_run_the_view():
+    candidate = SimpleNamespace(
+        kind="list",
+        name="notes:tracing-list",
+        route="/tracing/",
+        view=f"{__name__}.{_StubTracingView.__name__}",
+    )
+    assert "    model=Note" in rlsparity.plugin._stub_lines(candidate)
+
+    other = SimpleNamespace(
+        kind="other",
+        name="notes:tracing-edit",
+        route="/tracing/<int:pk>/edit/",
+        view=f"{__name__}.{_StubTracingView.__name__}",
+    )
+    lines = rlsparity.plugin._writes_lines([other])
+    assert 'models={"notes:tracing-edit": Note}' in lines
 
 
 def test_unused_stubs_add_writes_mapping_for_other_candidates():

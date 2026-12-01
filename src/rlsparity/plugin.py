@@ -489,12 +489,28 @@ def _unused_candidates(config: Any, urlconf: Any) -> tuple[Any, ...]:
 
 _STUB_CONVERTER = re.compile(r"<([^>]+)>")
 _STUB_PLACEHOLDER = re.compile(r"\{[^}]+\}")
+_STUB_MODEL_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def _unused_stubs_enabled(config: Any) -> bool:
     return bool(_option(config, "--rlsparity-unused-stubs", False)) or bool(
         _ini(config, "rlsparity_unused_stubs", False)
     )
+
+
+def _stub_model(candidate: Any) -> str | None:
+    from rlsparity.discover import _view_model
+
+    try:
+        model, reason = _view_model(candidate.view)
+    except Exception:  # noqa: BLE001 - inference must not break the stubs
+        return None
+    if reason is not None:
+        return None
+    name = getattr(model, "__name__", None)
+    if isinstance(name, str) and _STUB_MODEL_NAME.fullmatch(name):
+        return name
+    return None
 
 
 def _stub_url(route: str) -> str:
@@ -514,6 +530,7 @@ def _write_method(route: str) -> str:
 
 def _stub_lines(candidate: Any) -> list[str]:
     name = candidate.name or "-"
+    model = _stub_model(candidate)
     lines = [f"# {candidate.kind}  {name}  {candidate.view}"]
     if candidate.kind == "other":
         url = _stub_url(candidate.route)
@@ -523,7 +540,7 @@ def _stub_lines(candidate: Any) -> list[str]:
                 "WriteCase(",
                 "    principal=Principal(...),",
                 f'    url="{url}",',
-                "    model=...,",
+                "    model=...," if model is None else f"    model={model},",
                 "    pk=...," if update else "    pk=None,",
                 "    values=...,",
                 f'    method="{_write_method(candidate.route)}",',
@@ -538,7 +555,7 @@ def _stub_lines(candidate: Any) -> list[str]:
             f"{case}(",
             "    principal=Principal(...),",
             f'    url="{_stub_url(candidate.route)}",',
-            "    model=...",
+            "    model=..." if model is None else f"    model={model}",
         ]
     )
     lines.append("    ids=..." if candidate.kind == "list" else "    pk=...")
@@ -548,7 +565,21 @@ def _stub_lines(candidate: Any) -> list[str]:
 
 def _writes_lines(candidates: Iterable[Any]) -> list[str]:
     """Print a small ``writes=`` mapping for the other candidates."""
-    lines = ["# writes= mapping for cases_from_paths", "writes={"]
+    candidates = list(candidates)
+    lines = ["# writes= mapping for cases_from_paths"]
+    models = [
+        (candidate.name or candidate.route, model)
+        for candidate in candidates
+        if (model := _stub_model(candidate)) is not None
+    ]
+    if len(models) == 1:
+        key, model = models[0]
+        lines.append(f'models={{"{key}": {model}}}')
+    elif models:
+        lines.append("models={")
+        lines.extend(f'    "{key}": {model},' for key, model in models)
+        lines.append("}")
+    lines.append("writes={")
     for candidate in candidates:
         key = candidate.name or candidate.route
         method = _write_method(candidate.route)
