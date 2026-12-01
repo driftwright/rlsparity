@@ -6,6 +6,7 @@ request URLs and does not register cases. ``cases_from_paths`` builds
 ``WriteCase`` objects when a ``writes`` mapping is also supplied.
 """
 
+import inspect
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -242,6 +243,33 @@ def _lookup(mapping: Mapping[str, Any], candidate: Any) -> Any:
     return _MISSING
 
 
+def _view_model(view: str) -> tuple[Any, str | None]:
+    """Read a model from a view class without instantiating it."""
+    from django.utils.module_loading import import_string
+
+    try:
+        imported = import_string(view)
+    except Exception:  # noqa: BLE001 - a bad view path must not fail the builder
+        return _MISSING, f"could not import view {view}"
+    if not inspect.isclass(imported):
+        return _MISSING, f"view {view} is not a class"
+    model = getattr(imported, "model", _MISSING)
+    if model is not _MISSING and model is not None and not isinstance(model, property):
+        return model, None
+    queryset = getattr(imported, "queryset", _MISSING)
+    if (
+        queryset is not _MISSING
+        and queryset is not None
+        and not isinstance(queryset, property)
+        and not inspect.isroutine(queryset)
+    ):
+        queryset_model = getattr(queryset, "model", _MISSING)
+        if queryset_model is not _MISSING and queryset_model is not None:
+            return queryset_model, None
+        return _MISSING, f"queryset on {view} has no model"
+    return _MISSING, f"view {view} has no model or queryset"
+
+
 def _detail_rows(url: str, pks: Iterable[Any]) -> list[tuple[str, Any]] | None:
     if not _PLACEHOLDER.search(url):
         return [(url, pk) for pk in pks]
@@ -307,11 +335,13 @@ def cases_from_paths(
     source: Any,
     principals: Iterable["Principal"],
     *,
-    models: Mapping[str, Any],
+    models: Mapping[str, Any] | None = None,
     pks: Mapping[str, Iterable[Any]] | Iterable[Any] | None = None,
     ids: Mapping[str, Any] | Any = None,
     writes: Mapping[str, Any] | None = None,
     ignore: Iterable[str] = (),
+    infer_models: bool = False,
+    skipped: list[str] | None = None,
 ) -> list["Case | ListCase | WriteCase"]:
     """Build Case, ListCase and optional WriteCase objects from URL candidates.
 
@@ -326,6 +356,11 @@ def cases_from_paths(
     ``values`` and emit ``pk=None``; updates and deletes reuse ``pks`` and format
     the route like a detail case.
 
+    An explicit ``models`` entry always wins. With ``infer_models=True``, a
+    candidate without one is resolved from the view class's ``model`` or
+    ``queryset.model`` attribute, without instantiating the view. Failed
+    inference is skipped; pass ``skipped`` to collect one reason per candidate.
+
     .. code-block:: python
 
         cases = cases_from_paths(
@@ -336,7 +371,8 @@ def cases_from_paths(
         findings = rlsparity.check_all(cases)
     """
     principals = list(principals)
-    if not principals or not models:
+    models = models or {}
+    if not principals or (not models and not infer_models):
         return []
     from rlsparity import Case, ListCase
 
@@ -359,7 +395,13 @@ def cases_from_paths(
             continue
         model = _lookup(models, candidate)
         if model is _MISSING:
-            continue
+            if not infer_models:
+                continue
+            model, reason = _view_model(candidate.view)
+            if model is _MISSING:
+                if skipped is not None:
+                    skipped.append(f"{candidate.name or candidate.route}: {reason}")
+                continue
         url = _STUB_CONVERTER.sub(_placeholder, candidate.route)
         if candidate.kind == "list":
             ids_value = _lookup(ids, candidate) if isinstance(ids, Mapping) else ids
