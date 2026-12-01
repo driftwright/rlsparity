@@ -80,7 +80,7 @@ pytest --rlsparity-report=rlsparity-report.json
 pytest --rlsparity-unused=myproject.urls
 ```
 
-The report is written once at the end of the session, also when tests fail. Nothing is written without the option. The unused-candidate report is opt-in too: it is silent without the flag and does not fail the run.
+The report is written once at the end of the session, also when tests fail. Nothing is written without the option. The unused-candidate report is opt-in too: it is silent without the flag, and fails the run only with `--rlsparity-fail-on-unused` or `rlsparity_fail_on_unused`.
 
 Exit codes are pytest's:
 
