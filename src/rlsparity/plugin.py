@@ -488,6 +488,7 @@ def _unused_candidates(config: Any, urlconf: Any) -> tuple[Any, ...]:
 
 
 _STUB_CONVERTER = re.compile(r"<([^>]+)>")
+_STUB_PLACEHOLDER = re.compile(r"\{[^}]+\}")
 
 
 def _unused_stubs_enabled(config: Any) -> bool:
@@ -506,11 +507,31 @@ def _stub_url(route: str) -> str:
     return _STUB_CONVERTER.sub(placeholder, route)
 
 
+def _write_method(route: str) -> str:
+    """Update when the stub still has a placeholder, otherwise create."""
+    return "PATCH" if _STUB_PLACEHOLDER.search(_stub_url(route)) else "POST"
+
+
 def _stub_lines(candidate: Any) -> list[str]:
     name = candidate.name or "-"
     lines = [f"# {candidate.kind}  {name}  {candidate.view}"]
     if candidate.kind == "other":
-        lines[0] += " (may be a write or a nested route; WriteCase is documented)"
+        url = _stub_url(candidate.route)
+        update = bool(_STUB_PLACEHOLDER.search(url))
+        lines.extend(
+            [
+                "WriteCase(",
+                "    principal=Principal(...),",
+                f'    url="{url}",',
+                "    model=...,",
+                "    pk=...," if update else "    pk=None,",
+                "    values=...,",
+                f'    method="{_write_method(candidate.route)}",',
+                "    data=...,",
+                ")",
+            ]
+        )
+        return lines
     case = "ListCase" if candidate.kind == "list" else "Case"
     lines.extend(
         [
@@ -522,6 +543,17 @@ def _stub_lines(candidate: Any) -> list[str]:
     )
     lines.append("    ids=..." if candidate.kind == "list" else "    pk=...")
     lines.append(")")
+    return lines
+
+
+def _writes_lines(candidates: Iterable[Any]) -> list[str]:
+    """Print a small ``writes=`` mapping for the other candidates."""
+    lines = ["# writes= mapping for cases_from_paths", "writes={"]
+    for candidate in candidates:
+        key = candidate.name or candidate.route
+        method = _write_method(candidate.route)
+        lines.append(f'    "{key}": {{"method": "{method}", "values": ...}},')
+    lines.append("}")
     return lines
 
 
@@ -549,6 +581,11 @@ def _write_unused(terminalreporter: Any, config: Any, urlconf: Any) -> None:
         if index:
             terminalreporter.write_line("")
         for line in _stub_lines(candidate):
+            terminalreporter.write_line(line)
+    others = [candidate for candidate in candidates if candidate.kind == "other"]
+    if others:
+        terminalreporter.write_line("")
+        for line in _writes_lines(others):
             terminalreporter.write_line(line)
 
 

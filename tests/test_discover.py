@@ -589,7 +589,92 @@ def test_unused_stubs_use_list_and_detail_shapes_with_placeholders():
     assert "Case(" in lines
     assert "    ids=..." in lines
     assert "    pk=..." in lines
-    assert any("write or a nested route" in line for line in lines)
+
+
+def _other_patterns():
+    return [path("notes/<int:pk>/edit/", _view, name="notes:edit")]
+
+
+def test_unused_stubs_render_other_candidates_as_write_cases():
+    view = f"{_view.__module__}.{_view.__qualname__}"
+    lines = _summary(
+        _config(
+            {
+                "--rlsparity-unused": _other_patterns(),
+                "--rlsparity-unused-stubs": True,
+            }
+        )
+    )
+
+    assert f"# other  notes:edit  {view}" in lines
+    assert "WriteCase(" in lines
+    assert '    url="/notes/{pk}/edit/",' in lines
+    assert "    pk=...," in lines
+    assert '    method="PATCH",' in lines
+    assert "    values=...," in lines
+    assert "    data=...," in lines
+    assert "Case(" not in lines
+
+
+def test_write_stub_without_placeholder_uses_post_and_no_pk():
+    candidate = SimpleNamespace(
+        kind="other",
+        name="notes:import",
+        route="/notes/import/",
+        view="example.views.import_notes",
+    )
+    lines = rlsparity.plugin._stub_lines(candidate)
+
+    assert "WriteCase(" in lines
+    assert '    url="/notes/import/",' in lines
+    assert "    pk=None," in lines
+    assert '    method="POST",' in lines
+    assert "    values=...," in lines
+    assert "    data=...," in lines
+
+
+def test_unused_stubs_add_writes_mapping_for_other_candidates():
+    patterns = [
+        path("notes/<int:pk>/edit/", _view, name="notes:edit"),
+        path("notes/<int:pk>/archive/", _view),
+    ]
+    lines = _summary(
+        _config(
+            {
+                "--rlsparity-unused": patterns,
+                "--rlsparity-unused-stubs": True,
+            }
+        )
+    )
+
+    assert "# writes= mapping for cases_from_paths" in lines
+    assert "writes={" in lines
+    assert '    "notes:edit": {"method": "PATCH", "values": ...},' in lines
+    assert '    "/notes/<int:pk>/archive/": {"method": "PATCH", "values": ...},' in lines
+
+
+def test_writes_mapping_uses_post_for_other_without_placeholder():
+    candidate = SimpleNamespace(
+        kind="other",
+        name=None,
+        route="/notes/import/",
+        view="example.views.import_notes",
+    )
+    lines = rlsparity.plugin._writes_lines([candidate])
+
+    assert "# writes= mapping for cases_from_paths" in lines
+    assert '    "/notes/import/": {"method": "POST", "values": ...},' in lines
+
+
+def test_unused_stubs_without_other_candidates_have_no_writes_mapping():
+    lines = _summary(_config({"--rlsparity-unused": _notes(), "--rlsparity-unused-stubs": True}))
+
+    assert "Unused case stubs:" in lines
+    assert "ListCase(" in lines
+    assert "Case(" in lines
+    assert "WriteCase(" not in lines
+    assert "# writes= mapping for cases_from_paths" not in lines
+    assert not any(line.startswith("writes={") for line in lines)
 
 
 def test_unused_stubs_with_no_candidates_have_no_stub_block():
