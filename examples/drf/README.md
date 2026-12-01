@@ -171,9 +171,8 @@ python -m pytest -v path_cases
 
 `cases_from_paths("drfsite.urls", ..., infer_models=True)` reads each view's
 `model` or `queryset.model` without calling `get_queryset`. The correct viewset
-sets `model = Note` for that reason. The builder does not set `next_url`, so the
-test attaches `drf_next_url` to each `ListCase` after building. The run ends
-with:
+sets `model = Note` for that reason. The call passes `next_url=drf_next_url`, so
+each list case follows later pages. The run ends with:
 
 ```
 6 cases checked: 2 gap, 0 stricter, 4 ok, 0 errored

@@ -797,7 +797,8 @@ cases = cases_from_paths(
 findings = rlsparity.check_all(cases)
 ```
 
-A runnable DRF version is in [`examples/drf/path_cases`](examples/drf/path_cases);
+Pass `next_url=` as well to attach it to each list case, so later pages can be
+followed. A runnable DRF version is in [`examples/drf/path_cases`](examples/drf/path_cases);
 see the [DRF example README](examples/drf/README.md) for the command and output.
 
 Writes are opt-in through `writes`: each entry declares `method`, `values`,
