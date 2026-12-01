@@ -358,6 +358,12 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="fail the pytest run when any STRICTER case was recorded",
     )
     parser.addoption(
+        "--rlsparity-fail-on-unused",
+        action="store_true",
+        default=False,
+        help="fail the pytest run when the unused-candidate report found any candidates",
+    )
+    parser.addoption(
         "--rlsparity-unused",
         action="store",
         default=None,
@@ -386,6 +392,12 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addini(
         "rlsparity_fail_on_stricter",
         "fail the pytest run when any STRICTER case was recorded",
+        type="bool",
+        default=False,
+    )
+    parser.addini(
+        "rlsparity_fail_on_unused",
+        "fail the pytest run when the unused-candidate report found any candidates",
         type="bool",
         default=False,
     )
@@ -571,6 +583,19 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
         and any(finding.verdict == STRICTER for finding in FINDINGS)
     ):
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+    fail_on_unused = _option(config, "--rlsparity-fail-on-unused", False) or _ini(
+        config, "rlsparity_fail_on_unused", False
+    )
+    if fail_on_unused and current == 0:
+        urlconf = _unused_urlconf(config)
+        if urlconf:
+            try:
+                unused = _unused_candidates(config, urlconf)
+            except Exception:  # noqa: BLE001 - a bad URL conf must not fail the run
+                unused = None
+            if unused:
+                session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
 def pytest_terminal_summary(terminalreporter: Any) -> None:

@@ -1193,13 +1193,20 @@ def test_error_message_matches_the_report_module():
 
 class FakeConfig:
     def __init__(
-        self, report=None, fail_on_stricter=False, ini=None, unused=None, unused_ignore=None
+        self,
+        report=None,
+        fail_on_stricter=False,
+        ini=None,
+        unused=None,
+        unused_ignore=None,
+        fail_on_unused=False,
     ):
         self.report = report
         self.fail_on_stricter = fail_on_stricter
         self.ini = ini or {}
         self.unused = unused
         self.unused_ignore = unused_ignore
+        self.fail_on_unused = fail_on_unused
         self.option = SimpleNamespace(verbose=0)
 
     def getoption(self, name):
@@ -1207,6 +1214,8 @@ class FakeConfig:
             return self.report
         if name == "--rlsparity-fail-on-stricter":
             return self.fail_on_stricter
+        if name == "--rlsparity-fail-on-unused":
+            return self.fail_on_unused
         if name == "--rlsparity-unused" and self.unused is not None:
             return self.unused
         if name == "--rlsparity-unused-ignore" and self.unused_ignore is not None:
@@ -1221,9 +1230,17 @@ class FakeConfig:
 
 class FakeSession:
     def __init__(
-        self, report=None, fail_on_stricter=False, ini=None, unused=None, unused_ignore=None
+        self,
+        report=None,
+        fail_on_stricter=False,
+        ini=None,
+        unused=None,
+        unused_ignore=None,
+        fail_on_unused=False,
     ):
-        self.config = FakeConfig(report, fail_on_stricter, ini, unused, unused_ignore)
+        self.config = FakeConfig(
+            report, fail_on_stricter, ini, unused, unused_ignore, fail_on_unused
+        )
         self.exitstatus = 0
 
 
@@ -1342,6 +1359,75 @@ def test_sessionfinish_omits_unused_when_the_urlconf_cannot_load(tmp_path):
     report = json.loads(path_obj.read_text(encoding="utf-8"))
     assert "unused" not in report
     assert report["version"] == 1
+
+
+def _record_used_notes_url():
+    FINDINGS.append(compare(True, True, url="/notes/12/"))
+
+
+def test_sessionfinish_fails_unused_run_with_the_cli_flag():
+    _record_used_notes_url()
+    session = FakeSession(unused=_unused_patterns(), fail_on_unused=True)
+
+    pytest_sessionfinish(session, 0)
+
+    assert session.exitstatus == pytest.ExitCode.TESTS_FAILED
+
+
+def test_sessionfinish_fails_unused_run_from_the_ini():
+    _record_used_notes_url()
+    ini = {"rlsparity_unused": _unused_patterns(), "rlsparity_fail_on_unused": True}
+    session = FakeSession(ini=ini)
+
+    pytest_sessionfinish(session, 0)
+
+    assert session.exitstatus == pytest.ExitCode.TESTS_FAILED
+
+
+def test_sessionfinish_keeps_unused_run_successful_without_the_flag():
+    _record_used_notes_url()
+    session = FakeSession(unused=_unused_patterns())
+
+    pytest_sessionfinish(session, 0)
+
+    assert session.exitstatus == 0
+
+
+def test_sessionfinish_fail_on_unused_is_a_noop_without_the_unused_report():
+    _record_used_notes_url()
+    session = FakeSession(fail_on_unused=True)
+
+    pytest_sessionfinish(session, 0)
+
+    assert session.exitstatus == 0
+
+
+def test_sessionfinish_keeps_fully_covered_run_successful_with_the_flag():
+    _record_used_notes_url()
+    patterns = [path("notes/<int:pk>/", _unused_view, name="notes:note-detail")]
+    session = FakeSession(unused=patterns, fail_on_unused=True)
+
+    pytest_sessionfinish(session, 0)
+
+    assert session.exitstatus == 0
+
+
+def test_sessionfinish_does_not_change_a_failed_unused_run():
+    _record_used_notes_url()
+    session = FakeSession(unused=_unused_patterns(), fail_on_unused=True)
+    session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+    pytest_sessionfinish(session, pytest.ExitCode.TESTS_FAILED)
+
+    assert session.exitstatus == pytest.ExitCode.TESTS_FAILED
+
+
+def test_sessionfinish_fail_on_unused_ignores_an_unloadable_urlconf():
+    session = FakeSession(unused="rlsparity_missing_urlconf", fail_on_unused=True)
+
+    pytest_sessionfinish(session, 0)
+
+    assert session.exitstatus == 0
 
 
 REPORT_GAP_MESSAGE = (
