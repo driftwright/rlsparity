@@ -208,5 +208,6 @@ model, or emit `WriteCase`.
   `ignore` prefixes the caller adds. Existing checks, verdicts and the
   unused-candidate report are unchanged when the helper is not used.
 
-Still future work: implicit collection, `WriteCase` construction, guessing
-models or principals, and failing the run on unmapped routes.
+Still future work: implicit collection, `WriteCase` construction, and guessing
+models or principals. Failing the run on leftover unused routes is available
+via `--rlsparity-fail-on-unused`.
