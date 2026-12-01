@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `--rlsparity-fail-on-unused` and the `rlsparity_fail_on_unused` ini option
+  fail the run when the unused-candidate report still lists candidates.
+
 ## [0.3.2] - 2026-11-30
 
 ### Added

@@ -187,7 +187,9 @@ python -m pytest --rlsparity-unused=myproject.urls
 
 Or set `rlsparity_unused = myproject.urls` in `pytest.ini` /
 `[tool.pytest.ini_options]`. The report is opt-in and silent without the flag; it
-does not register cases, request URLs or fail the run. Admin and static prefixes
+does not register cases or request URLs. It fails the run on leftover candidates
+only with `--rlsparity-fail-on-unused` or `rlsparity_fail_on_unused = true`, and
+only while the report is on. Admin and static prefixes
 are ignored by default; add more with `--rlsparity-unused-ignore` /
 `rlsparity_unused_ignore`. The header is `Unused URL-conf candidates (N):`, so a
 covered URL conf ends with:
@@ -205,8 +207,8 @@ only after the [unused report](#candidates-from-a-url-conf) is already on: list
 candidates become `ListCase`, detail and other candidates become `Case`, and the
 `Principal`, `model` and `pk` / `ids` placeholders are left for you to fill in.
 Each stub has its kind, URL name and dotted view path in a comment above it. The
-stubs are not registered or run, and the run still does not fail on unused
-routes.
+stubs are not registered or run. Failing the run on unused routes needs
+`--rlsparity-fail-on-unused` or `rlsparity_fail_on_unused = true`.
 
 ## Usage
 
@@ -792,7 +794,9 @@ Opt in to an end-of-run list of candidates that no checked case used with
 Add ignore prefixes with `--rlsparity-unused-ignore=PREFIX` or the
 `rlsparity_unused_ignore` linelist; they stack with the defaults for `/admin/`,
 `/static/`, `admin:` and the admin/static view prefixes. The report does not
-register cases, request URLs or fail the run, and is silent unless opted in.
+register cases or request URLs, and is silent unless opted in. It fails the run
+on leftover candidates only when `--rlsparity-fail-on-unused` or
+`rlsparity_fail_on_unused = true` is set.
 A non-empty report shows each candidate's kind, route, name and dotted view
 path. When a JSON report is also written, it includes the same list under
 `unused`. Add `--rlsparity-unused-stubs` / `rlsparity_unused_stubs` to print
