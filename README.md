@@ -204,8 +204,10 @@ See [Candidates from a URL conf](#candidates-from-a-url-conf) for details.
 To turn that same report into copy-paste stubs, add
 `--rlsparity-unused-stubs` or set `rlsparity_unused_stubs = true`. Stubs print
 only after the [unused report](#candidates-from-a-url-conf) is already on: list
-candidates become `ListCase`, detail and other candidates become `Case`, and the
-`Principal`, `model` and `pk` / `ids` placeholders are left for you to fill in.
+candidates become `ListCase`, detail candidates become `Case`, and other
+candidates become `WriteCase`. Other candidates also get a trailing `writes=`
+snippet for `cases_from_paths`. The `Principal`, `model`, `pk` / `ids`, `values`
+and `data` placeholders are left for you to fill in.
 Each stub has its kind, URL name and dotted view path in a comment above it. The
 stubs are not registered or run. Failing the run on unused routes needs
 `--rlsparity-fail-on-unused` or `rlsparity_fail_on_unused = true`.
@@ -802,7 +804,8 @@ on leftover candidates only when `--rlsparity-fail-on-unused` or
 A non-empty report shows each candidate's kind, route, name and dotted view
 path. When a JSON report is also written, it includes the same list under
 `unused`. Add `--rlsparity-unused-stubs` / `rlsparity_unused_stubs` to print
-copy-paste `ListCase` / `Case` stubs for those candidates; they are not
+copy-paste `ListCase` / `Case` stubs for list and detail candidates and
+`WriteCase` stubs, plus a `writes=` snippet, for other candidates; they are not
 registered or run.
 
 ### Search and filter views
