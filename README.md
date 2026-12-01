@@ -770,7 +770,11 @@ handling above.
 
 `cases_from_paths` turns candidates into `Case` / `ListCase` objects once you
 supply the principals, models and pks or ids. It does not request URLs or
-register tests; you still pass the list to `check_all`.
+register tests; you still pass the list to `check_all`. An explicit `models`
+entry always wins; opt in to `infer_models=True` to read a model from the view
+class's `model` or `queryset.model` when a candidate is unmapped. Views are not
+instantiated, and failed inference is skipped (pass `skipped=[]` to collect the
+reasons).
 
 ```python
 from notes.models import Note
@@ -780,10 +784,12 @@ from rlsparity.discover import cases_from_paths
 cases = cases_from_paths(
     "myproject.urls",
     [Principal(bob, label="bob"), Principal(alice, label="alice")],
-    models={"notes:note-detail": Note, "notes:note-list": Note},
+    models={"notes:note-detail": Note},
     pks=[alice_note.pk, bob_note.pk],
     ids="results.*.id",
     writes={"notes:note-list": {"values": {"title": "x"}, "data": {"title": "x"}}},
+    infer_models=True,
+    skipped=[],
 )
 findings = rlsparity.check_all(cases)
 ```
@@ -1466,8 +1472,8 @@ the same effect. STRICTER is reported and does not fail the run unless you pass
 - Only explicitly declared cases are checked. It proves nothing about cases you
   do not declare. `discover_paths` can list URL patterns from a conf but does not
   register or run them. The opt-in unused-candidate report is a listing, not a
-  complete inventory. `cases_from_paths` only builds objects from a mapping you
-  supply and does not register or run them by itself.
+  complete inventory. `cases_from_paths` can also infer a model from the view
+  when `infer_models` is on; it still does not register or run cases.
 - PostgreSQL, Django >= 4.2 and pytest are required. CI tests Python 3.10–3.13
   with Django 4.2, 5.2 and 6.1; Django 6.1 needs Python 3.12 or later.
 

@@ -12,6 +12,79 @@ PATTERNS = [
     path("notes/<int:pk>/", lambda request: None, name="notes:note-detail"),
 ]
 
+OTHER_MODEL = type("Other", (), {})
+
+
+class ModelView:
+    model = MODEL
+
+
+class OtherModelView:
+    model = OTHER_MODEL
+
+
+class QuerysetModel:
+    model = MODEL
+
+
+class QuerysetView:
+    queryset = QuerysetModel()
+
+
+class BaseQuerysetView:
+    queryset = QuerysetModel()
+
+
+class InheritedQuerysetView(BaseQuerysetView):
+    pass
+
+
+class DjangoLikeMixin:
+    model = None
+    queryset = None
+
+
+class DjangoLikeView(DjangoLikeMixin):
+    queryset = QuerysetModel()
+
+
+class PlainView:
+    pass
+
+
+class PropertyModelView:
+    @property
+    def model(self):
+        raise AssertionError("property model must not be read")
+
+
+class PropertyQuerysetView:
+    @property
+    def queryset(self):
+        raise AssertionError("property queryset must not be read")
+
+
+class QuerysetWithoutModelView:
+    queryset = object()
+
+
+class TracingView:
+    model = MODEL
+
+    def __init__(self):
+        raise AssertionError("view must not be instantiated")
+
+    def get_queryset(self):
+        raise AssertionError("get_queryset must not be called")
+
+
+def tracing_function(request):
+    raise AssertionError("function view must not run")
+
+
+def view_path(name):
+    return f"{__name__}.{name}"
+
 
 def test_builds_list_then_detail_cases_in_principal_major_order():
     cases = cases_from_paths(
@@ -189,3 +262,114 @@ def test_writes_skip_incomplete_candidates_without_requesting_the_view():
     by_view = cases_from_paths([n], [ALICE], models={"n": MODEL}, writes={"v": writes})
     assert [type(c) for c in by_route] == [type(c) for c in by_view] == [WriteCase]
     assert by_route == by_view
+
+
+def test_infer_models_is_opt_in():
+    candidates = [
+        PathCandidate("/notes/", "notes:note-list", "list", view_path("ModelView")),
+        PathCandidate("/notes/<int:pk>/", "notes:note-detail", "detail", view_path("ModelView")),
+    ]
+    assert cases_from_paths(candidates, [ALICE], ids="id", pks=[1]) == []
+    assert cases_from_paths(candidates, [ALICE], models={}, ids="id", pks=[1]) == []
+    skipped = []
+    cases_from_paths(candidates, [ALICE], models={}, skipped=skipped)
+    assert skipped == []
+
+
+def test_infer_models_from_model_attribute_matches_explicit_mapping():
+    candidates = [
+        PathCandidate("/notes/", "notes:note-list", "list", view_path("ModelView")),
+        PathCandidate("/notes/<int:pk>/", "notes:note-detail", "detail", view_path("ModelView")),
+    ]
+    inferred = cases_from_paths(candidates, [ALICE], infer_models=True, pks=[1], ids="id")
+    mapped = cases_from_paths(
+        candidates,
+        [ALICE],
+        models={"notes:note-list": MODEL, "notes:note-detail": MODEL},
+        pks=[1],
+        ids="id",
+    )
+    assert inferred == mapped
+    assert [type(c) for c in inferred] == [ListCase, Case]
+    assert cases_from_paths(candidates, [], infer_models=True, pks=[1], ids="id") == []
+
+
+def test_infer_models_from_queryset_including_inherited():
+    candidates = [
+        PathCandidate("/a/", "a-list", "list", view_path("QuerysetView")),
+        PathCandidate("/b/", "b-list", "list", view_path("InheritedQuerysetView")),
+    ]
+    cases = cases_from_paths(candidates, [ALICE], infer_models=True, ids="id")
+    assert [type(c) for c in cases] == [ListCase, ListCase]
+    assert [c.model for c in cases] == [MODEL, MODEL]
+
+    django_like = PathCandidate("/d/", "d-list", "list", view_path("DjangoLikeView"))
+    inherited_none = cases_from_paths([django_like], [ALICE], infer_models=True, ids="id")
+    assert [c.model for c in inherited_none] == [MODEL]
+    skipped = []
+    assert (
+        cases_from_paths(
+            [PathCandidate("/n/", "n-list", "list", view_path("DjangoLikeMixin"))],
+            [ALICE],
+            infer_models=True,
+            ids="id",
+            skipped=skipped,
+        )
+        == []
+    )
+    assert skipped == [f"n-list: view {view_path('DjangoLikeMixin')} has no model or queryset"]
+
+
+def test_explicit_model_mapping_wins_over_view():
+    candidate = PathCandidate("/notes/", "notes:note-list", "list", view_path("OtherModelView"))
+    cases = cases_from_paths(
+        [candidate], [ALICE], models={"notes:note-list": MODEL}, infer_models=True, ids="id"
+    )
+    assert [c.model for c in cases] == [MODEL]
+
+
+def test_infer_models_skip_reasons():
+    missing = view_path("MissingView")
+    function_view = view_path("tracing_function")
+    candidates = [
+        PathCandidate("/missing/", "notes:missing", "list", missing),
+        PathCandidate("/fn/", "notes:fn-list", "list", function_view),
+        PathCandidate("/notes/", None, "list", view_path("PlainView")),
+        PathCandidate("/qs/", "notes:qs-list", "list", view_path("QuerysetWithoutModelView")),
+        PathCandidate("/pm/", "notes:pm-list", "list", view_path("PropertyModelView")),
+        PathCandidate("/pq/", "notes:pq-list", "list", view_path("PropertyQuerysetView")),
+        PathCandidate("/tm/", "notes:tm-list", "list", view_path("TracingView")),
+    ]
+    skipped = []
+    cases = cases_from_paths(candidates, [ALICE], infer_models=True, ids="id", skipped=skipped)
+    assert [c.model for c in cases] == [MODEL]
+    assert skipped == [
+        f"notes:missing: could not import view {missing}",
+        f"notes:fn-list: view {function_view} is not a class",
+        f"/notes/: view {view_path('PlainView')} has no model or queryset",
+        f"notes:qs-list: queryset on {view_path('QuerysetWithoutModelView')} has no model",
+        f"notes:pm-list: view {view_path('PropertyModelView')} has no model or queryset",
+        f"notes:pq-list: view {view_path('PropertyQuerysetView')} has no model or queryset",
+    ]
+
+
+def test_infer_models_without_skipped_list_is_silent(capsys):
+    candidate = PathCandidate("/notes/", "notes:note-list", "list", view_path("ModelView"))
+    cases = cases_from_paths([candidate], [ALICE], infer_models=True, ids="id")
+    assert [c.model for c in cases] == [MODEL]
+    assert capsys.readouterr().out == ""
+
+
+def test_infer_models_does_not_instantiate_or_run_the_view():
+    candidate = PathCandidate("/t/", "t-list", "list", view_path("TracingView"))
+    cases = cases_from_paths([candidate], [ALICE], infer_models=True, ids="id")
+    assert [c.model for c in cases] == [MODEL]
+
+    function_view = view_path("tracing_function")
+    skipped = []
+    function_case = PathCandidate("/f/", "f-list", "list", function_view)
+    assert (
+        cases_from_paths([function_case], [ALICE], infer_models=True, ids="id", skipped=skipped)
+        == []
+    )
+    assert skipped == [f"f-list: view {function_view} is not a class"]

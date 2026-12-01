@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `cases_from_paths` can infer a model from a view class with opt-in `infer_models=True`
+  and report skipped inference reasons through `skipped`.
+
 ## [0.4.1] - 2026-12-01
 
 ### Changed
