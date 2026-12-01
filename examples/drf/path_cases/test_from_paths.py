@@ -3,7 +3,7 @@
 import pytest
 
 from api.models import Note
-from rlsparity import ListCase, ParityFailure, Principal
+from rlsparity import ParityFailure, Principal
 from rlsparity.discover import cases_from_paths
 from rlsparity.drf import drf_ids, drf_next_url
 
@@ -18,14 +18,12 @@ def test_cases_from_paths_infers_models(drf_example, checked):
         pks=[drf_example.alice_note.pk, drf_example.bob_note.pk],
         ids=drf_ids(),
         infer_models=True,
+        next_url=drf_next_url,
         skipped=skipped,
     )
 
     assert skipped == []
     assert all(case.model is Note for case in cases)
-    for case in cases:
-        if isinstance(case, ListCase):
-            case.next_url = drf_next_url
 
     assert len(cases) == 6
     with pytest.raises(ParityFailure) as info:

@@ -341,6 +341,7 @@ def cases_from_paths(
     writes: Mapping[str, Any] | None = None,
     ignore: Iterable[str] = (),
     infer_models: bool = False,
+    next_url: Any = None,
     skipped: list[str] | None = None,
 ) -> list["Case | ListCase | WriteCase"]:
     """Build Case, ListCase and optional WriteCase objects from URL candidates.
@@ -361,12 +362,15 @@ def cases_from_paths(
     ``queryset.model`` attribute, without instantiating the view. Failed
     inference is skipped; pass ``skipped`` to collect one reason per candidate.
 
+    ``next_url`` is attached to each built ``ListCase`` so paginated lists can
+    follow later pages; you still pass the list to ``check_all``.
+
     .. code-block:: python
 
         cases = cases_from_paths(
             "myproject.urls", [Principal(alice, label="alice")],
             models={"notes:note-detail": Note}, pks=[alice_note.pk], ids="results.*.id",
-            writes={"notes:note-list": {"values": {"title": "x"}}},
+            writes={"notes:note-list": {"values": {"title": "x"}}}, next_url=drf_next_url,
         )
         findings = rlsparity.check_all(cases)
     """
@@ -406,7 +410,7 @@ def cases_from_paths(
         if candidate.kind == "list":
             ids_value = _lookup(ids, candidate) if isinstance(ids, Mapping) else ids
             if ids_value is not None and ids_value is not _MISSING and not _PLACEHOLDER.search(url):
-                cases += [ListCase(p, url, model, ids_value) for p in principals]
+                cases += [ListCase(p, url, model, ids_value, next_url=next_url) for p in principals]
         elif candidate.kind == "detail":
             row_pks = _lookup(pks, candidate) if isinstance(pks, Mapping) else pks_for_all
             if row_pks is not _MISSING and row_pks:

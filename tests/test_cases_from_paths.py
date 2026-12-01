@@ -264,6 +264,38 @@ def test_writes_skip_incomplete_candidates_without_requesting_the_view():
     assert by_route == by_view
 
 
+def test_next_url_defaults_to_none_on_every_list_case():
+    kwargs = {
+        "models": {"notes:note-list": MODEL, "notes:note-detail": MODEL},
+        "pks": [1],
+        "ids": "id",
+        "writes": {"notes:note-list": {"values": {"title": "x"}}},
+    }
+    omitted = cases_from_paths(PATTERNS, [ALICE], **kwargs)
+    explicit = cases_from_paths(PATTERNS, [ALICE], next_url=None, **kwargs)
+    assert [type(c) for c in omitted] == [ListCase, WriteCase, Case]
+    assert omitted == explicit
+    assert [c.next_url for c in omitted if isinstance(c, ListCase)] == [None]
+
+
+def test_next_url_is_attached_to_every_list_case_only():
+    def next_url(*args, **kwargs):
+        raise AssertionError("next_url must not be called while building cases")
+
+    cases = cases_from_paths(
+        PATTERNS,
+        [ALICE, Principal(None, label="bob")],
+        models={"notes:note-list": MODEL, "notes:note-detail": MODEL},
+        pks=[1],
+        ids="id",
+        writes={"notes:note-list": {"values": {"title": "x"}}},
+        next_url=next_url,
+    )
+    assert [type(c) for c in cases] == [ListCase, ListCase, WriteCase, WriteCase, Case, Case]
+    assert [c.next_url for c in cases if isinstance(c, ListCase)] == [next_url, next_url]
+    assert not any(hasattr(c, "next_url") for c in cases if not isinstance(c, ListCase))
+
+
 def test_infer_models_is_opt_in():
     candidates = [
         PathCandidate("/notes/", "notes:note-list", "list", view_path("ModelView")),
