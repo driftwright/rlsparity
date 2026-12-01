@@ -797,6 +797,9 @@ cases = cases_from_paths(
 findings = rlsparity.check_all(cases)
 ```
 
+A runnable DRF version is in [`examples/drf/path_cases`](examples/drf/path_cases);
+see the [DRF example README](examples/drf/README.md) for the command and output.
+
 Writes are opt-in through `writes`: each entry declares `method`, `values`,
 `data` and optionally `operation`, and adds a `WriteCase` after any read case
 for that candidate. Unmapped or incomplete candidates are skipped.

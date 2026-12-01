@@ -160,5 +160,24 @@ summary and the last line are:
 Unused URL-conf candidates (0):
 ```
 
+### Build cases from the URL conf
+
+`path_cases/` is outside `tests/`, so the default run above still collects only
+`tests/`. Run the case-builder example separately:
+
+```bash
+python -m pytest -v path_cases
+```
+
+`cases_from_paths("drfsite.urls", ..., infer_models=True)` reads each view's
+`model` or `queryset.model` without calling `get_queryset`. The correct viewset
+sets `model = Note` for that reason. The builder does not set `next_url`, so the
+test attaches `drf_next_url` to each `ListCase` after building. The run ends
+with:
+
+```
+6 cases checked: 2 gap, 0 stricter, 4 ok, 0 errored
+```
+
 To inspect the schema by hand, run the migrations with
 `python manage.py migrate`. Use a database you are happy to change.
