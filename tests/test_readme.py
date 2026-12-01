@@ -164,6 +164,8 @@ def test_drf_example_readme_shows_the_real_summary_and_compose_port():
     text = DRF_EXAMPLE_README.read_text(encoding="utf-8")
 
     assert "10 cases checked: 4 gap, 1 stricter, 5 ok, 0 errored" in text
+    assert "6 cases checked: 2 gap, 0 stricter, 4 ok, 0 errored" in text
+    assert "python -m pytest -v path_cases" in text
     assert "examples/drf/compose.yaml" in text
     assert "54321" in text
 

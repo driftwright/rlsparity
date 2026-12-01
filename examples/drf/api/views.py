@@ -21,6 +21,7 @@ class LeakyNoteViewSet(viewsets.ModelViewSet):
 
 
 class OwnNoteViewSet(viewsets.ModelViewSet):
+    model = Note
     serializer_class = OwnNoteSerializer
     pagination_class = TwoPerPage
     permission_classes = (IsAuthenticated,)

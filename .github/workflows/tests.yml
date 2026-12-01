@@ -214,6 +214,9 @@ jobs:
           python -m pytest -v --rlsparity-unused=drfsite.urls 2>&1 | tee pytest.log
           grep -F "10 cases checked: 4 gap, 1 stricter, 5 ok, 0 errored" pytest.log
           grep -F "Unused URL-conf candidates (0):" pytest.log
+          python -m pytest -v path_cases --rlsparity-unused=drfsite.urls 2>&1 | tee path_cases.log
+          grep -F "6 cases checked: 2 gap, 0 stricter, 4 ok, 0 errored" path_cases.log
+          grep -F "Unused URL-conf candidates (0):" path_cases.log
 
   example-drf-reusable:
     uses: ./.github/workflows/rlsparity.yml
