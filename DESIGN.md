@@ -195,19 +195,21 @@ URL with no session context. The first cut is only a builder.
 principals, models and row identities the caller already knows. It returns
 `Case` and `ListCase` objects, which the caller still passes to `check` /
 `check_all`. It does not register tests, request URLs, invent a principal or a
-model, or emit `WriteCase`.
+model. With a `writes` mapping it also emits `WriteCase` objects.
 
 - A model is resolved by candidate name, then route, then view; unmapped
   candidates are skipped. Detail candidates need `pks` and list candidates need
   `ids`; incomplete candidates are skipped, never probed.
-- `kind == "other"` (writes and nested or ambiguous routes) and format-suffix
-  routes (`.<format>`) are skipped; the unsuffixed base is enough. A detail
-  route becomes a `/notes/{pk}/` template and is formatted with each pk; a route
-  with other unresolved placeholders is skipped.
+- Writes are opt-in through `writes`, looked up the same way. Each entry is a
+  dict or list of dicts declaring `method`, `values`, `data` and optionally
+  `operation`; inserts need `values` and `pk=None`, updates/deletes reuse `pks`.
+- `kind == "other"` routes only become `WriteCase`, never `Case` / `ListCase`.
+  Format-suffix routes (`.<format>`) are skipped; a detail `/notes/{pk}/`
+  template is formatted with each pk, and other placeholders stay skipped.
 - Admin and static prefixes from `DEFAULT_UNUSED_IGNORES` are skipped, plus any
   `ignore` prefixes the caller adds. Existing checks, verdicts and the
   unused-candidate report are unchanged when the helper is not used.
 
-Still future work: implicit collection, `WriteCase` construction, and guessing
-models or principals. Failing the run on leftover unused routes is available
+Still future work: implicit collection and guessing models or principals.
+Failing the run on leftover unused routes is available
 via `--rlsparity-fail-on-unused`.
