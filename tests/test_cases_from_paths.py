@@ -159,6 +159,156 @@ def test_lookup_mappings_skips_and_shapes():
     assert calls == []
 
 
+def test_incomplete_reads_are_reported(capsys):
+    candidates = [
+        PathCandidate("/notes/", "notes:note-list", "list", "v"),
+        PathCandidate("/notes/<int:pk>/", "notes:note-detail", "detail", "v"),
+    ]
+    models = {"notes:note-list": MODEL, "notes:note-detail": MODEL}
+    skipped = []
+    assert cases_from_paths(candidates, [ALICE], models=models, skipped=skipped) == []
+    assert skipped == [
+        "notes:note-list: list needs ids",
+        "notes:note-detail: detail needs pks",
+    ]
+
+    skipped = []
+    assert (
+        cases_from_paths(
+            candidates[:1], [ALICE], models=models, ids={"other": "id"}, skipped=skipped
+        )
+        == []
+    )
+    assert skipped == ["notes:note-list: list needs ids"]
+
+    assert cases_from_paths(candidates, [ALICE], models=models) == []
+    assert capsys.readouterr().out == ""
+
+
+def test_unformattable_routes_are_reported():
+    candidate = PathCandidate("/notes/<int:pk>/<slug:s>/", "notes:note-detail", "detail", "v")
+    skipped = []
+    assert (
+        cases_from_paths(
+            [candidate], [ALICE], models={"notes:note-detail": MODEL}, pks=[1], skipped=skipped
+        )
+        == []
+    )
+    assert skipped == ["notes:note-detail: detail route could not be formatted"]
+
+    skipped = []
+    cases = cases_from_paths(
+        [candidate],
+        [ALICE],
+        models={"notes:note-detail": MODEL},
+        pks=[1],
+        writes={"notes:note-detail": {"method": "PATCH", "values": {"title": "x"}}},
+        skipped=skipped,
+    )
+    assert cases == []
+    assert skipped == [
+        "notes:note-detail: detail route could not be formatted",
+        "notes:note-detail: write route could not be formatted",
+    ]
+
+
+def test_incomplete_writes_are_reported_without_hiding_complete_ones():
+    candidates = [
+        PathCandidate("/notes/new/", "insert", "other", "v"),
+        PathCandidate("/notes/<int:pk>/edit/", "update", "other", "v"),
+        PathCandidate("/notes/<int:pk>/update/", "update-ok", "other", "v"),
+    ]
+    models = dict.fromkeys((c.name for c in candidates), MODEL)
+    skipped = []
+    cases = cases_from_paths(
+        candidates,
+        [ALICE],
+        models=models,
+        pks=[2],
+        writes={
+            "insert": {},
+            "update": {"method": "PATCH"},
+            "update-ok": {"method": "PATCH", "values": {"title": "x"}},
+        },
+        skipped=skipped,
+    )
+    assert [(type(c), c.url, c.pk) for c in cases] == [(WriteCase, "/notes/2/update/", 2)]
+    assert skipped == ["insert: write needs values", "update: write needs values"]
+
+    skipped = []
+    assert (
+        cases_from_paths(
+            [candidates[1]],
+            [ALICE],
+            models=models,
+            writes={"update": {"method": "PATCH", "values": {"title": "x"}}},
+            skipped=skipped,
+        )
+        == []
+    )
+    assert skipped == ["update: write needs pks"]
+
+    skipped = []
+    placeholder = PathCandidate("/notes/<int:pk>/new/", "insert-ph", "other", "v")
+    assert (
+        cases_from_paths(
+            [placeholder],
+            [ALICE],
+            models={"insert-ph": MODEL},
+            pks=[1],
+            writes={"insert-ph": {"values": {"title": "x"}}},
+            skipped=skipped,
+        )
+        == []
+    )
+    assert skipped == ["insert-ph: write route could not be formatted"]
+
+
+def test_complete_run_leaves_skipped_empty():
+    skipped = []
+    cases = cases_from_paths(
+        PATTERNS,
+        [ALICE],
+        models={"notes:note-list": MODEL, "notes:note-detail": MODEL},
+        pks=[1],
+        ids="id",
+        writes={"notes:note-list": {"values": {"title": "x"}}},
+        skipped=skipped,
+    )
+    assert [type(c) for c in cases] == [ListCase, WriteCase, Case]
+    assert skipped == []
+
+    candidates = [
+        PathCandidate("/notes/", "notes:note-list", "list", view_path("ModelView")),
+        PathCandidate("/notes/<int:pk>/", "notes:note-detail", "detail", view_path("ModelView")),
+    ]
+    skipped = []
+    inferred = cases_from_paths(
+        candidates, [ALICE], infer_models=True, ids="id", pks=[1], skipped=skipped
+    )
+    assert [type(c) for c in inferred] == [ListCase, Case]
+    assert skipped == []
+
+
+def test_ignored_and_unmapped_candidates_are_not_reported():
+    candidates = [
+        PathCandidate("/notes.<format>/", "format", "list", "v"),
+        PathCandidate("/admin/notes/", "admin:notes", "list", "v"),
+        PathCandidate("/notes/<int:pk>/", "unmapped", "detail", "v"),
+        PathCandidate("/notes/<int:pk>/comments/", "comments", "other", "v"),
+    ]
+    skipped = []
+    cases = cases_from_paths(
+        candidates,
+        [ALICE],
+        models={"format": MODEL, "admin:notes": MODEL, "comments": MODEL},
+        ids="id",
+        skipped=skipped,
+    )
+    assert cases == []
+    assert skipped == []
+
+
 def test_writes_are_opt_in_and_insert_follows_list_case():
     models = {"notes:note-list": MODEL, "notes:note-detail": MODEL}
     without = cases_from_paths(PATTERNS, [ALICE], models=models, pks=[1], ids="id")

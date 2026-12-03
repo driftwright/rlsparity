@@ -286,6 +286,11 @@ def _operation(method: Any) -> str | None:
     return {"POST": "insert", "PUT": "update", "PATCH": "update", "DELETE": "delete"}.get(method)
 
 
+def _record(skipped: list[str] | None, candidate: PathCandidate, reason: str) -> None:
+    if skipped is not None:
+        skipped.append(f"{candidate.name or candidate.route}: {reason}")
+
+
 def _write_cases(
     candidate: PathCandidate,
     model: Any,
@@ -294,12 +299,14 @@ def _write_cases(
     pks: Mapping[str, Iterable[Any]] | Iterable[Any] | None,
     pks_for_all: list[Any] | None,
     url: str,
+    skipped: list[str] | None,
 ) -> list["WriteCase"]:
     from rlsparity import WriteCase
 
     cases: list[WriteCase] = []
     for spec in specs:
         if not isinstance(spec, Mapping):
+            _record(skipped, candidate, "write spec is not a mapping")
             continue
         method = spec.get("method", "POST")
         operation = spec.get("operation")
@@ -307,21 +314,29 @@ def _write_cases(
         values = spec.get("values")
         data = spec.get("data")
         if kind == "insert":
-            if values is None or _PLACEHOLDER.search(url):
+            if values is None:
+                _record(skipped, candidate, "write needs values")
+                continue
+            if _PLACEHOLDER.search(url):
+                _record(skipped, candidate, "write route could not be formatted")
                 continue
             cases += [
                 WriteCase(p, url, model, None, values, method, data, operation) for p in principals
             ]
             continue
         if kind not in ("update", "delete"):
+            _record(skipped, candidate, "write needs a method")
             continue
         if kind == "update" and values is None:
+            _record(skipped, candidate, "write needs values")
             continue
         row_pks = _lookup(pks, candidate) if isinstance(pks, Mapping) else pks_for_all
         if row_pks is _MISSING or not row_pks:
+            _record(skipped, candidate, "write needs pks")
             continue
         rows = _detail_rows(url, row_pks)
         if rows is None:
+            _record(skipped, candidate, "write route could not be formatted")
             continue
         cases += [
             WriteCase(p, u, model, pk, values, method, data, operation)
@@ -360,7 +375,10 @@ def cases_from_paths(
     An explicit ``models`` entry always wins. With ``infer_models=True``, a
     candidate without one is resolved from the view class's ``model`` or
     ``queryset.model`` attribute, without instantiating the view. Failed
-    inference is skipped; pass ``skipped`` to collect one reason per candidate.
+    inference is skipped. Pass ``skipped`` to collect failed-inference and
+    incomplete-construction reasons: a candidate with a model but no usable
+    ``ids`` or ``pks``, a route that cannot be formatted, or a ``writes`` spec
+    that produces no ``WriteCase``.
 
     ``next_url`` is attached to each built ``ListCase`` so paginated lists can
     follow later pages; you still pass the list to ``check_all``.
@@ -409,17 +427,27 @@ def cases_from_paths(
         url = _STUB_CONVERTER.sub(_placeholder, candidate.route)
         if candidate.kind == "list":
             ids_value = _lookup(ids, candidate) if isinstance(ids, Mapping) else ids
-            if ids_value is not None and ids_value is not _MISSING and not _PLACEHOLDER.search(url):
+            if ids_value is None or ids_value is _MISSING:
+                _record(skipped, candidate, "list needs ids")
+            elif _PLACEHOLDER.search(url):
+                _record(skipped, candidate, "list route has a placeholder")
+            else:
                 cases += [ListCase(p, url, model, ids_value, next_url=next_url) for p in principals]
         elif candidate.kind == "detail":
             row_pks = _lookup(pks, candidate) if isinstance(pks, Mapping) else pks_for_all
-            if row_pks is not _MISSING and row_pks:
+            if row_pks is _MISSING or not row_pks:
+                _record(skipped, candidate, "detail needs pks")
+            else:
                 rows = _detail_rows(url, row_pks)
-                if rows is not None:
+                if rows is None:
+                    _record(skipped, candidate, "detail route could not be formatted")
+                else:
                     cases += [Case(p, u, model, pk) for p in principals for u, pk in rows]
         if writes:
             spec = _lookup(writes, candidate)
             if spec is not _MISSING:
                 specs = spec if isinstance(spec, list) else [spec]
-                cases += _write_cases(candidate, model, principals, specs, pks, pks_for_all, url)
+                cases += _write_cases(
+                    candidate, model, principals, specs, pks, pks_for_all, url, skipped
+                )
     return cases

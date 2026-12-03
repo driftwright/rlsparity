@@ -203,7 +203,8 @@ caller's mapping or, with `infer_models=True`, from a view class's `model` or
   `infer_models=True` an unmapped candidate reads the view class's `model` or
   `queryset.model` without instantiating it. Unmapped or uninferable candidates
   are skipped. Detail candidates need `pks` and list candidates need `ids`;
-  incomplete candidates are skipped, never probed. An optional `next_url` is
+  incomplete candidates are skipped, never probed. Their reasons, like failed
+  inference, can be reported through `skipped`. An optional `next_url` is
   attached to every `ListCase` so paginated lists can follow later pages.
 - Writes are opt-in through `writes`, looked up the same way. Each entry is a
   dict or list of dicts declaring `method`, `values`, `data` and optionally

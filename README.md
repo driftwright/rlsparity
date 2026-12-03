@@ -776,8 +776,9 @@ supply the principals, models and pks or ids. It does not request URLs or
 register tests; you still pass the list to `check_all`. An explicit `models`
 entry always wins; opt in to `infer_models=True` to read a model from the view
 class's `model` or `queryset.model` when a candidate is unmapped. Views are not
-instantiated, and failed inference is skipped (pass `skipped=[]` to collect the
-reasons).
+instantiated, and failed inference is skipped. Pass `skipped=[]` to collect the
+reasons; it also collects incomplete-construction reasons when a candidate has a
+model but is missing `ids` or `pks`, or its route cannot be formatted.
 
 ```python
 from notes.models import Note
@@ -803,7 +804,8 @@ see the [DRF example README](examples/drf/README.md) for the command and output.
 
 Writes are opt-in through `writes`: each entry declares `method`, `values`,
 `data` and optionally `operation`, and adds a `WriteCase` after any read case
-for that candidate. Unmapped or incomplete candidates are skipped.
+for that candidate. Unmapped or incomplete candidates are skipped. Incomplete
+construction is also recorded in `skipped` when you pass it.
 
 Opt in to an end-of-run list of candidates that no checked case used with
 `pytest --rlsparity-unused=myproject.urls`, or set

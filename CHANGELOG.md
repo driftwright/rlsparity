@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `cases_from_paths` collects incomplete-construction reasons in `skipped` when a
+  candidate has a model but is missing `ids` or `pks`, or cannot be formatted.
+
 ## [0.6.0] - 2026-12-01
 
 ### Added
