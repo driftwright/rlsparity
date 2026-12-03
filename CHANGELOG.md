@@ -13,7 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   candidate has a model but is missing `ids` or `pks`, or cannot be formatted.
 - The opt-in `rlsparity_collection` fixture lets the plugin collect cases from
   declared principals and a URL conf or `PathCandidate` list, then run them
-  through `check_all`; without an override no test is added.
+  through `check_all`; without an override no test is added. The spec can pass
+  `checker` to use `rlsparity_api` or a custom `ParityChecker` instead of the
+  `rlsparity` fixture.
 
 ## [0.6.0] - 2026-12-01
 

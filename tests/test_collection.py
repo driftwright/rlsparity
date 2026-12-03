@@ -60,7 +60,13 @@ def test_fixture_with_principals_adds_a_collection_item(pytester):
 
 @pytest.mark.parametrize(
     "body",
-    ['return {"source": Exploding()}', 'return {"source": Exploding(), "principals": []}'],
+    [
+        'return {"source": Exploding()}',
+        'return {"source": Exploding(), "principals": []}',
+        'return {"source": Exploding(), "principals": [], "checker": object()}',
+        'return {"source": Exploding(), "checker": object()}',
+        'return {"principals": [object()], "checker": object()}',
+    ],
 )
 def test_missing_or_empty_principals_skip_without_reading_the_source(pytester, body):
     pytester.makeconftest(
@@ -106,3 +112,32 @@ def test_collection_spec_builds_the_expected_cases_and_runs_check_all():
     _run_collection(request, SPEC)
 
     assert checker.checked == expected
+
+
+def test_collection_spec_runs_an_explicit_checker_without_loading_a_fixture():
+    expected = cases_from_paths(
+        CANDIDATES,
+        [ALICE],
+        models={"notes:note-list": MODEL},
+        ids="results.*.id",
+    )
+
+    class Checker:
+        def __init__(self):
+            self.checked = None
+
+        def check_all(self, cases):
+            self.checked = list(cases)
+
+    checker = Checker()
+    spec = {**SPEC, "checker": checker}
+
+    def getfixturevalue(name):
+        raise AssertionError(f"loaded fixture {name!r}")
+
+    request = SimpleNamespace(getfixturevalue=getfixturevalue)
+
+    _run_collection(request, spec)
+
+    assert checker.checked == expected
+    assert _collection_cases(spec) == expected

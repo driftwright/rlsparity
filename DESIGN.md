@@ -221,7 +221,9 @@ First cut of implicit collection: overriding the `rlsparity_collection` fixture
 with `source`, `principals` and optional `cases_from_paths` keywords makes the
 plugin add one item that builds the cases at test runtime and passes them to
 `check_all`. Without the override no item is added, and missing or empty
-`principals`/`source` skips the item without reading the source. Guessing
+`principals`/`source` skips the item without reading the source. The spec can
+name an optional `checker`, such as `rlsparity_api` or a custom
+`ParityChecker`; without it the plugin uses the `rlsparity` fixture. Guessing
 principals remains future work.
 Failing the run on leftover unused routes is available
 via `--rlsparity-fail-on-unused`.

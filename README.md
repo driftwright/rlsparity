@@ -805,12 +805,30 @@ override it adds no test.
 
 ```python
 @pytest.fixture
-def rlsparity_collection():
+def rlsparity_collection(bob, alice_note, bob_note):
     return {
         "source": "myproject.urls",
         "principals": [Principal(bob, label="bob")],
         "models": {"notes:note-detail": Note},
         "pks": [alice_note.pk, bob_note.pk],
+    }
+```
+
+The plugin uses the `rlsparity` fixture unless the spec includes `checker`. Pass
+a checker object to use another client or database; for DRF, pass
+`checker=rlsparity_api`:
+
+```python
+@pytest.fixture
+def rlsparity_collection(rlsparity_api, alice, alice_note, bob_note):
+    return {
+        "source": "myproject.urls",
+        "principals": [Principal(alice, label="alice")],
+        "pks": [alice_note.pk, bob_note.pk],
+        "ids": drf_ids(),
+        "next_url": drf_next_url,
+        "infer_models": True,
+        "checker": rlsparity_api,
     }
 ```
 
@@ -1502,7 +1520,8 @@ the same effect. STRICTER is reported and does not fail the run unless you pass
   do not declare. `discover_paths` can list URL patterns from a conf but does not
   register or run them. The opt-in unused-candidate report is a listing, not a
   complete inventory. `cases_from_paths` can also infer a model from the view
-  when `infer_models` is on; it still does not register or run cases.
+  when `infer_models` is on; it does not register or run cases by itself, but
+  overriding `rlsparity_collection` collects and runs the cases it builds.
 - PostgreSQL, Django >= 4.2 and pytest are required. CI tests Python 3.10–3.13
   with Django 4.2, 5.2 and 6.1; Django 6.1 needs Python 3.12 or later.
 
