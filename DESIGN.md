@@ -3,8 +3,9 @@
 Status: the approach and known limits below still apply. The library, the public
 examples and the CI workflow described in the README now exist. A first opt-in
 helper can list URL-conf candidates, and an opt-in builder can turn them into
-cases when the caller supplies principals and a model/pk/ids mapping; neither
-registers tests, and automatic collection is still future work. The opt-in
+cases when the caller supplies principals and a model/pk/ids mapping. A fixture
+can opt in to having the plugin collect and run those cases; guessing principals
+remains future work. The opt-in
 unused-candidate report names those candidates, and
 [Start with your own project](README.md#start-with-your-own-project)
 walks through it.
@@ -216,6 +217,11 @@ caller's mapping or, with `infer_models=True`, from a view class's `model` or
   `ignore` prefixes the caller adds. Existing checks, verdicts and the
   unused-candidate report are unchanged when the helper is not used.
 
-Still future work: implicit collection and guessing principals.
+First cut of implicit collection: overriding the `rlsparity_collection` fixture
+with `source`, `principals` and optional `cases_from_paths` keywords makes the
+plugin add one item that builds the cases at test runtime and passes them to
+`check_all`. Without the override no item is added, and missing or empty
+`principals`/`source` skips the item without reading the source. Guessing
+principals remains future work.
 Failing the run on leftover unused routes is available
 via `--rlsparity-fail-on-unused`.
