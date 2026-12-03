@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `cases_from_paths` collects incomplete-construction reasons in `skipped` when a
   candidate has a model but is missing `ids` or `pks`, or cannot be formatted.
+- The opt-in `rlsparity_collection` fixture lets the plugin collect cases from
+  declared principals and a URL conf or `PathCandidate` list, then run them
+  through `check_all`; without an override no test is added.
 
 ## [0.6.0] - 2026-12-01
 

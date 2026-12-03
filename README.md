@@ -798,6 +798,25 @@ cases = cases_from_paths(
 findings = rlsparity.check_all(cases)
 ```
 
+To have the plugin collect and run those cases for you, override the
+`rlsparity_collection` fixture with the same inputs. It adds one parity test that
+builds the cases at test runtime and passes them to `check_all`; without an
+override it adds no test.
+
+```python
+@pytest.fixture
+def rlsparity_collection():
+    return {
+        "source": "myproject.urls",
+        "principals": [Principal(bob, label="bob")],
+        "models": {"notes:note-detail": Note},
+        "pks": [alice_note.pk, bob_note.pk],
+    }
+```
+
+An empty or missing `principals` or `source` skips the test without reading the
+URL conf.
+
 Pass `next_url=` as well to attach it to each list case, so later pages can be
 followed. A runnable DRF version is in [`examples/drf/path_cases`](examples/drf/path_cases);
 see the [DRF example README](examples/drf/README.md) for the command and output.

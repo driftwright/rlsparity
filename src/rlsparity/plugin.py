@@ -334,6 +334,82 @@ class ParityChecker:
         return findings
 
 
+_COLLECTION_FIXTURE = "rlsparity_collection"
+_COLLECTION_KEYS = (
+    "models",
+    "pks",
+    "ids",
+    "writes",
+    "ignore",
+    "infer_models",
+    "next_url",
+    "skipped",
+)
+_MISSING = object()
+
+
+def _default_collection() -> None:
+    """Return ``None`` so the plugin collects nothing unless the user opts in."""
+
+
+rlsparity_collection = pytest.fixture(name=_COLLECTION_FIXTURE)(_default_collection)
+
+
+def _collection_value(spec: Any, key: str, default: Any = None) -> Any:
+    if isinstance(spec, Mapping):
+        return spec.get(key, default)
+    return getattr(spec, key, default)
+
+
+def _collection_cases(spec: Any) -> list[Any]:
+    """Build cases from a user collection spec, without requesting any URL."""
+    if spec is None:
+        return []
+    principals = _collection_value(spec, "principals")
+    if not principals:
+        return []
+    source = _collection_value(spec, "source")
+    if source is None:
+        return []
+
+    from rlsparity.discover import cases_from_paths
+
+    kwargs = {
+        key: _collection_value(spec, key)
+        for key in _COLLECTION_KEYS
+        if _collection_value(spec, key, _MISSING) is not _MISSING
+    }
+    return cases_from_paths(source, principals, **kwargs)
+
+
+def _run_collection(request: Any, rlsparity_collection: Any) -> None:
+    """Build the opted-in cases and run them through the normal checker."""
+    cases = _collection_cases(rlsparity_collection)
+    if not cases:
+        pytest.skip("rlsparity_collection built no cases")
+    request.getfixturevalue("rlsparity").check_all(cases)
+
+
+def pytest_collection_modifyitems(session: pytest.Session, items: list[pytest.Item]) -> None:
+    """Add one parity item when the user has overridden the collection fixture."""
+    manager = getattr(session, "_fixturemanager", None)
+    if manager is None:
+        return
+    nodes: list[Any] = [*items] or [session]
+    defs = [
+        fixturedef
+        for node in nodes
+        for fixturedef in (manager.getfixturedefs(_COLLECTION_FIXTURE, node) or ())
+    ]
+    if not any(fixturedef.func is not _default_collection for fixturedef in defs):
+        return
+    items.append(
+        pytest.Function.from_parent(
+            session, name="test_rlsparity_collection", callobj=_run_collection
+        )
+    )
+
+
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--rlsparity-report",
