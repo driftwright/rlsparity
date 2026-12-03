@@ -395,7 +395,7 @@ def pytest_collection_modifyitems(session: pytest.Session, items: list[pytest.It
     manager = getattr(session, "_fixturemanager", None)
     if manager is None:
         return
-    nodes = items or [session]
+    nodes: list[Any] = [*items] or [session]
     defs = [
         fixturedef
         for node in nodes

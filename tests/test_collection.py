@@ -55,9 +55,7 @@ def test_fixture_with_principals_adds_a_collection_item(pytester):
 
     result = pytester.runpytest_subprocess("--collect-only", "-q", "-p", "no:django")
 
-    result.stdout.fnmatch_lines(
-        ["test_existing.py::test_existing", "*test_rlsparity_collection*"]
-    )
+    result.stdout.fnmatch_lines(["test_existing.py::test_existing", "*test_rlsparity_collection*"])
 
 
 @pytest.mark.parametrize(
