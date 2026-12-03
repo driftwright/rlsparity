@@ -383,11 +383,14 @@ def _collection_cases(spec: Any) -> list[Any]:
 
 
 def _run_collection(request: Any, rlsparity_collection: Any) -> None:
-    """Build the opted-in cases and run them through the normal checker."""
+    """Build the opted-in cases and run them through the declared or default checker."""
     cases = _collection_cases(rlsparity_collection)
     if not cases:
         pytest.skip("rlsparity_collection built no cases")
-    request.getfixturevalue("rlsparity").check_all(cases)
+    checker = _collection_value(rlsparity_collection, "checker")
+    if checker is None:
+        checker = request.getfixturevalue("rlsparity")
+    checker.check_all(cases)
 
 
 def pytest_collection_modifyitems(session: pytest.Session, items: list[pytest.Item]) -> None:
